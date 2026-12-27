@@ -11,6 +11,9 @@ export function h(balise, attributs = {}, ...enfants) {
   return element;
 }
 
+/** Un nouvel onglet : sur téléphone, un PDF ouvert à la place du site n'offre pas toujours de retour. */
+export const lienPdf = (adresse, texte) => h('a', { className: 'bouton', href: adresse, target: '_blank', rel: 'noopener' }, texte);
+
 let minuterie;
 export function annoncer(texte) {
   const zone = document.getElementById('message');

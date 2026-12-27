@@ -9,6 +9,7 @@ Site web pour gérer une cave à vin, avec une place pour les whiskys, rhums et 
 - **Entrées et sorties.** Chaque mouvement est daté, avec un motif facultatif. Le stock en découle.
 - **Conseils de garde.** Chaque vin est classé : à boire en priorité, à boire maintenant, à garder ou dépassé. L'estimation part de l'appellation, sinon de la région, sinon de la couleur, et peut être corrigée sur la fiche. Un spiritueux affiche des conseils de conservation à la place.
 - **Rangement.** La cave se découpe en zones, et chaque zone en cases (B3 = colonne B, ligne 3). Une zone s'agrandit ou se réduit après coup ; la réduction est refusée tant qu'une bouteille occupe une case à enlever. Le mode « Déplacer des bouteilles » permet de déplacer ou d'échanger une ou plusieurs bouteilles sur le plan, y compris vers une autre zone.
+- **Impression en PDF.** Le plan des zones montre chaque bouteille dans sa case, puis donne par ordre alphabétique les cases où la trouver. La liste reprend toutes les bouteilles en cave, avec quantité, conseil de garde, rangement et prix estimé.
 - **Valeur de la cave.** Le total additionne les prix saisis, avec leur source et leur date. Un prix de plus de 12 mois est signalé comme à revoir.
 - **Une cave par personne.** Chaque compte ne voit que ses bouteilles. Les inscriptions sont fermées au départ.
 
@@ -139,7 +140,7 @@ Sans Docker, les données vont dans le dossier `data/`, que Git ignore.
 
 | Dossier | Contenu |
 | --- | --- |
-| `server/` | Serveur HTTP, API, comptes, base et lecture des étiquettes |
+| `server/` | Serveur HTTP, API, comptes, base, PDF et lecture des étiquettes |
 | `server/migrations/` | Évolutions de la base, appliquées dans l'ordre des noms |
 | `public/` | Pages du site |
 | `public/shared/` | Règles communes au navigateur et au serveur : types de bouteilles, garde, prix, rangement |

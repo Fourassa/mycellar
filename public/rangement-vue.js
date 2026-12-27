@@ -1,6 +1,6 @@
-import { api } from './api.js';
+import { api, URL_PLAN } from './api.js';
 import { modeDeplacement } from './deplacement-vue.js';
-import { annoncer, h, occuper } from './dom.js';
+import { annoncer, h, lienPdf, occuper } from './dom.js';
 import { aujourdhui, lireFormulaire } from './formulaire.js';
 import { alerte, marquerPerdues, nomVin, planZone, remplacer } from './plan-zone.js';
 import { correspond, pluriel, resume } from './shared/bouteille.js';
@@ -154,6 +154,7 @@ export async function vueZones() {
       h('a', { href: `#/zone/${z.id}` }, h('span', { className: 'texte' },
         h('strong', {}, z.nom), h('span', { className: 'discret' }, occupation(z))))))),
     zones.length > 0 && reste > 0 && h('p', {}, `${pluriel(reste, 'bouteille')} à ranger. Ouvrez une zone et touchez une case libre.`),
+    zones.length > 0 && h('div', { className: 'actions' }, lienPdf(URL_PLAN, 'Plan des zones en PDF')),
     h('section', { className: 'bloc' },
       h('h2', {}, zones.length ? 'Ajouter une zone' : 'Créer votre première zone'),
       !zones.length && h('p', { className: 'discret' }, 'Une zone est un casier, une étagère ou une pièce, avec une bouteille par case.'),

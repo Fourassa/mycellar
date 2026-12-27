@@ -213,6 +213,16 @@ export function conseiller(bouteille, anneeCourante = new Date().getFullYear()) 
   return { ...base, statut, libelle: STATUTS[statut], fenetre, explication: expliquer(fenetre, statut, anneeCourante) };
 }
 
+/** « À garder jusqu'en 2030 », ou null si le conseil n'apprendrait rien. */
+export function decrireGarde(bouteille) {
+  const anneeCourante = new Date().getFullYear();
+  const { statut, libelle, fenetre } = conseiller(bouteille, anneeCourante);
+  if (!estVin(bouteille) && !fenetre) return null;
+  if (statut === 'a_garder') return `${libelle} jusqu'en ${fenetre.debut}`;
+  if (statut === 'depassee') return `${libelle} depuis ${fenetre.fin}`;
+  return fenetre?.fin >= anneeCourante ? `${libelle}, avant fin ${fenetre.fin}` : libelle;
+}
+
 /**
  * Range les bouteilles en stock par statut ; dans chaque groupe, celles dont
  * la fenêtre se ferme le plus tôt viennent d'abord.

@@ -10,6 +10,7 @@ import { ErreurApi } from './erreurs.js';
 import { Code, Courriel, Deplacements, Fiche, Mouvement, NouvelleFiche, Place, Reglages, Zone } from './fiche.js';
 import { reconnaitre, TAILLE_MAX, typeDuFichier } from './image.js';
 import { INFORMATIONS_PROPOSEES } from './informations.js';
+import { pdfListe, pdfPlan } from './pdf.js';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
 const TYPES = {
@@ -176,6 +177,8 @@ export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel =
     ['POST', /^\/api\/zones$/, async ({ req, cave }) => cave.creerZone(Zone.parse(await corpsJson(req)))],
     ['PUT', /^\/api\/zones\/(\d+)$/, async ({ req, cave, id }) => cave.modifierZone(id, Zone.parse(await corpsJson(req)))],
     ['DELETE', /^\/api\/zones\/(\d+)$/, ({ cave, id }) => cave.supprimerZone(id)],
+    ['GET', /^\/api\/plan\.pdf$/, async ({ res, cave }) => envoyerPdf(res, 'plan-cave', await pdfPlan(cave.listerZones(), cave.lister()))],
+    ['GET', /^\/api\/liste\.pdf$/, async ({ res, cave }) => envoyerPdf(res, 'liste-bouteilles', await pdfListe(cave.lister()))],
   ];
 
   async function traiterApi(req, res, { pathname, searchParams: recherche }) {
@@ -228,6 +231,14 @@ function repondreErreur(res, erreur) {
 function json(res, statut, donnees) {
   res.writeHead(statut, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(donnees));
+}
+
+/** Affiché dans le navigateur, qui propose ensuite de l'imprimer ou de l'enregistrer sous ce nom. */
+function envoyerPdf(res, nom, octets) {
+  const date = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${nom}-${date}.pdf"`);
+  res.end(octets);
 }
 
 /** Lax pour le retour de Google, qui part d'un autre site ; Strict partout ailleurs. */

@@ -1,5 +1,5 @@
 import { h } from './dom.js';
-import { conseiller } from './shared/garde.js';
+import { conseiller, decrireGarde } from './shared/garde.js';
 import { estSpiritueux, estVin } from './shared/types.js';
 
 const NIVEAUX = {
@@ -31,14 +31,8 @@ const listerSources = (sources) => h('p', { className: 'discret' }, 'Sources : '
 
 /** Statut affiché dans l'inventaire, ou null s'il n'apprendrait rien. */
 export function etiquetteGarde(b) {
-  const { statut, libelle, fenetre } = conseiller(b);
-  if (!estVin(b) && !fenetre) return null;
-  const fin = fenetre?.fin;
-  let quand = '';
-  if (statut === 'a_garder') quand = ` jusqu'en ${fenetre.debut}`;
-  else if (statut === 'depassee') quand = ` depuis ${fin}`;
-  else if (fin >= new Date().getFullYear()) quand = `, avant fin ${fin}`;
-  return h('span', { className: `garde ${statut}` }, libelle + quand);
+  const texte = decrireGarde(b);
+  return texte && h('span', { className: `garde ${conseiller(b).statut}` }, texte);
 }
 
 /** Conseil détaillé de la fiche, avec l'origine des durées. */

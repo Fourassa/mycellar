@@ -62,5 +62,8 @@ export const api = {
   envoyerPhoto: (id, photo) => appeler('PUT', `bouteilles/${id}/photo`, photo),
 };
 
+export const URL_PLAN = 'api/plan.pdf';
+export const URL_LISTE = 'api/liste.pdf';
+
 // Le nom de la photo change à chaque envoi : il sert à ne pas réafficher une ancienne image.
 export const urlPhoto = (b) => `api/bouteilles/${b.id}/photo?v=${encodeURIComponent(b.photo)}`;
