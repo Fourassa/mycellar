@@ -110,7 +110,7 @@ test('les données survivent à un redémarrage', async (t) => {
   await connecter();
   await appeler('POST', '/api/bouteilles', VIN);
   const base = ouvrirBase(dossier);
-  assert.equal(base.lister()[0].quantite, 6);
+  assert.equal(base.cave({ id: 1, role: 'admin' }).lister()[0].quantite, 6);
   base.fermer();
 });
 

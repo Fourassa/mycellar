@@ -91,3 +91,21 @@ export const Place = z.object({
   colonne: dimension('Colonne', COLONNES_MAX),
   ligne: dimension('Ligne', LIGNES_MAX),
 });
+
+export const Courriel = z.object({
+  courriel: z.string('Adresse e-mail invalide').trim().toLowerCase().max(254).pipe(z.email('Adresse e-mail invalide')),
+});
+
+export const Code = z.object({
+  demande: z.string().max(100),
+  code: z.string('Code obligatoire').max(20, 'Code invalide'),
+});
+
+export const Reglages = z.object({
+  inscriptions_ouvertes: z.boolean(),
+  comptes_max: z.int('Nombre entier attendu').min(1, 'Au moins 1').max(1000, '1000 au maximum'),
+  informations: z.string().trim().max(10000, '10 000 caractères maximum'),
+}).refine((r) => !r.inscriptions_ouvertes || (r.informations && !/[[\]]/.test(r.informations)), {
+  path: ['informations'],
+  message: "Avant d'ouvrir les inscriptions, relisez ce texte et remplacez les passages entre crochets",
+});
