@@ -1,5 +1,6 @@
 import { h, occuper } from './dom.js';
 import { COULEURS } from './shared/bouteille.js';
+import { centimesEnSaisie, liensRecherche, preparerEstimation } from './shared/prix.js';
 
 export const aujourdhui = () => {
   const d = new Date();
@@ -23,12 +24,29 @@ export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = f
     COULEURS.map((c) => h('option', { value: c }, c[0].toUpperCase() + c.slice(1))));
   couleur.value = fiche.couleur ?? '';
 
+  // Un nouveau prix est daté du jour ; un prix effacé emporte sa source et sa date.
+  const suivrePrix = ({ target }) => {
+    const { prix_source, prix_date } = formulaire.elements;
+    prix_date.value = target.value.trim() ? aujourdhui() : '';
+    if (!target.value.trim()) prix_source.value = '';
+  };
+  const liens = h('p', { className: 'discret large' });
+  const majLiens = () => {
+    const trouves = liensRecherche(lireFormulaire(formulaire));
+    liens.hidden = !trouves.length;
+    liens.replaceChildren('Chercher un prix : ', ...trouves.flatMap(({ nom, url }, i) => [
+      i ? ' · ' : '', h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, nom)]));
+  };
+
   const erreur = h('p', { className: 'erreur', role: 'alert' });
   const bouton = h('button', { className: 'principal' }, libelle);
   const formulaire = h('form', {
     onsubmit: (evenement) => {
       evenement.preventDefault();
-      occuper(bouton, erreur, () => enregistrer(lireFormulaire(formulaire)));
+      occuper(bouton, erreur, async () => {
+        const { prix, prix_source: source, prix_date: date, ...donnees } = lireFormulaire(formulaire);
+        await enregistrer({ ...donnees, ...preparerEstimation({ prix, source, date }) });
+      });
     },
   },
   h('div', { className: 'champs' },
@@ -51,9 +69,17 @@ export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = f
       type: 'number', inputMode: 'numeric', min: 1, max: 10000, required: true, value: 1,
     }),
     premiereEntree && champ('date', "Date d'entrée", { type: 'date', required: true, value: aujourdhui() }),
+    champ('prix', 'Prix par bouteille (€)', {
+      inputMode: 'decimal', maxLength: 20, placeholder: '24,90', value: centimesEnSaisie(fiche.prix_centimes), oninput: suivrePrix,
+    }),
+    champ('prix_source', 'Source du prix', { maxLength: 200, placeholder: "Prix d'achat, iDealwine, caviste" }),
+    champ('prix_date', 'Date du prix', { type: 'date', max: aujourdhui() }),
+    liens,
     h('label', { className: 'large' }, 'Notes', h('textarea', { name: 'notes', rows: 3, maxLength: 5000, value: fiche.notes ?? '' }))),
   erreur,
   h('div', { className: 'actions' }, bouton));
+  formulaire.addEventListener('input', majLiens);
+  majLiens();
   return formulaire;
 }
 

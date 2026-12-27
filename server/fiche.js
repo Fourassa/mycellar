@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PRIX_MAX_CENTIMES } from '../public/shared/prix.js';
 
 export const COULEURS = ['rouge', 'blanc', 'rosé', 'effervescent', 'moelleux', 'fortifié'];
 
@@ -6,6 +7,8 @@ const anneeMax = () => new Date().getFullYear() + 1;
 
 const texte = (max) =>
   z.string().trim().max(max, `${max} caractères maximum`).nullish().transform((v) => v || null);
+
+const date = z.iso.date('Date invalide');
 
 const anneeGarde = z
   .int("L'année de garde doit être une année")
@@ -32,6 +35,14 @@ const Champs = z.object({
   notes: texte(5000),
   garde_debut: anneeGarde,
   garde_fin: anneeGarde,
+  prix_centimes: z
+    .int('Prix invalide')
+    .positive('Le prix doit être supérieur à zéro')
+    .max(PRIX_MAX_CENTIMES, 'Prix trop élevé')
+    .nullish()
+    .transform((v) => v ?? null),
+  prix_source: texte(200),
+  prix_date: date.nullish().transform((v) => v ?? null),
 });
 
 const ordonnerGarde = (schema) =>
@@ -40,13 +51,23 @@ const ordonnerGarde = (schema) =>
     message: 'La fin de garde doit suivre le début',
   });
 
-export const Fiche = ordonnerGarde(Champs);
+/** Un prix n'est jamais enregistré sans sa source et sa date, ni l'inverse. */
+const sourcerPrix = (schema) =>
+  schema.superRefine(({ prix_centimes, prix_source, prix_date }, ctx) => {
+    const signaler = (champ, message) => ctx.addIssue({ code: 'custom', path: [champ], message });
+    if (prix_centimes === null) {
+      if (prix_source || prix_date) signaler('prix_centimes', 'Indiquez le prix, ou effacez sa source et sa date');
+      return;
+    }
+    if (!prix_source) signaler('prix_source', 'Indiquez la source du prix');
+    if (!prix_date) signaler('prix_date', "Indiquez la date de l'estimation");
+  });
+
+export const Fiche = sourcerPrix(ordonnerGarde(Champs));
 
 const nombre = z.int('Le nombre doit être entier').min(1, 'Au moins 1 bouteille').max(10000);
 
-const date = z.iso.date('Date invalide');
-
-export const NouvelleFiche = ordonnerGarde(Champs.extend({ quantite: nombre.default(1), date: date.optional() }));
+export const NouvelleFiche = sourcerPrix(ordonnerGarde(Champs.extend({ quantite: nombre.default(1), date: date.optional() })));
 
 export const Mouvement = z.object({
   type: z.enum(['entree', 'sortie'], 'Type de mouvement inconnu'),

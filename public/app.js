@@ -5,6 +5,7 @@ import { blocGarde, etiquetteGarde } from './garde-vue.js';
 import { preparerPhoto } from './photo.js';
 import { contenance, correspond, COULEURS, pluriel, resume, trouverIdentique } from './shared/bouteille.js';
 import { conseiller, STATUTS } from './shared/garde.js';
+import { aUnPrix, decrireEstimation, decrireValeur, estAReviser, formaterPrix, valeurCave } from './shared/prix.js';
 
 const page = document.getElementById('page');
 const entete = document.getElementById('entete');
@@ -77,6 +78,7 @@ async function vueCave() {
 
   const liste = h('ul', { className: 'inventaire' });
   const total = h('h1');
+  const valeur = h('p');
   const aucun = h('p', { className: 'discret' }, 'Aucune bouteille ne correspond à ces critères.');
   const erreur = h('p', { className: 'erreur', role: 'alert' });
 
@@ -90,6 +92,8 @@ async function vueCave() {
     const fin = (b) => conseiller(b).fenetre?.fin ?? 9999;
     if (filtres.garde) visibles.sort((a, b) => fin(a) - fin(b));
     total.textContent = pluriel(visibles.reduce((somme, b) => somme + b.quantite, 0), 'bouteille');
+    valeur.textContent = decrireValeur(valeurCave(visibles), Boolean(filtres.couleur || filtres.garde || filtres.recherche.trim()));
+    valeur.hidden = !valeur.textContent;
     liste.replaceChildren(...visibles.map(ligne));
     liste.hidden = !visibles.length;
     aucun.hidden = visibles.length > 0;
@@ -113,6 +117,7 @@ async function vueCave() {
           b.cuvee && h('span', {}, b.cuvee),
           h('span', { className: 'discret' }, resume(b)),
           b.emplacement && h('span', { className: 'discret' }, b.emplacement),
+          aUnPrix(b) && h('span', { className: 'discret' }, decrireEstimation(b)),
           b.quantite > 0 && etiquetteGarde(b))),
       h('span', { className: 'quantite', title: 'En cave' }, String(b.quantite)),
       b.quantite > 0 && sortir);
@@ -131,7 +136,7 @@ async function vueCave() {
 
   remplir();
   return [
-    total,
+    h('div', {}, total, valeur),
     h('div', { className: 'filtres' }, recherche,
       choix('couleur', 'Couleur', [['', 'Toutes couleurs'], ...COULEURS.map((c) => [c, c[0].toUpperCase() + c.slice(1)])]),
       choix('garde', 'Conseil de garde', [['', 'Tous conseils'], ...Object.entries(STATUTS)]),
@@ -287,7 +292,10 @@ async function vueFiche(id) {
   const infos = [
     ['Cuvée', b.cuvee], ['Appellation', b.appellation], ['Millésime', b.millesime ?? 'Non millésimé'],
     ['Couleur', b.couleur], ['Région', b.region], ['Pays', b.pays], ['Contenance', contenance(b.contenance_cl)],
-    ['Emplacement', b.emplacement], ['Notes', b.notes],
+    ['Emplacement', b.emplacement],
+    ['Prix estimé', aUnPrix(b) ? `${decrireEstimation(b)}${estAReviser(b) ? ' (à revoir, plus de 12 mois)' : ''}` : 'À renseigner'],
+    ['Valeur en cave', aUnPrix(b) && b.quantite > 1 && formaterPrix(b.quantite * b.prix_centimes)],
+    ['Notes', b.notes],
   ].filter(([, valeur]) => valeur);
 
   const changerPhoto = boutonsPhoto(async (fichier) => {
