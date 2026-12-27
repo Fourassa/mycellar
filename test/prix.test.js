@@ -125,3 +125,15 @@ test("l'API garde le prix avec sa source et sa date, et l'efface", async (t) => 
     assert.equal(corps.champ, champ);
   }
 });
+
+test('les contrôles du prix et de la garde valent ensemble, à la création et à la modification', async (t) => {
+  const { appeler, connecter } = await demarrer(t);
+  await connecter();
+  const bonne = { domaine: 'Test', garde_debut: 2027, garde_fin: 2035, prix_centimes: 1000, prix_source: 'caviste', prix_date: '2026-12-01' };
+  const { corps: creee } = await appeler('POST', '/api/bouteilles', bonne);
+  assert.deepEqual([creee.garde_fin, creee.prix_centimes], [2035, 1000]);
+  for (const [methode, chemin] of [['POST', '/api/bouteilles'], ['PUT', `/api/bouteilles/${creee.id}`]]) {
+    assert.equal((await appeler(methode, chemin, { ...bonne, prix_source: null })).corps.champ, 'prix_source');
+    assert.equal((await appeler(methode, chemin, { ...bonne, garde_fin: 2020 })).corps.champ, 'garde_fin');
+  }
+});

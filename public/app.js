@@ -1,13 +1,15 @@
 import { api, urlPhoto } from './api.js';
 import { annoncer, h, occuper } from './dom.js';
 import { aujourdhui, formulaireFiche, lireFormulaire } from './formulaire.js';
+import { blocGarde, etiquetteGarde } from './garde-vue.js';
 import { preparerPhoto } from './photo.js';
 import { contenance, correspond, COULEURS, pluriel, resume, trouverIdentique } from './shared/bouteille.js';
+import { conseiller, STATUTS } from './shared/garde.js';
 import { aUnPrix, decrireEstimation, decrireValeur, estAReviser, formaterPrix, valeurCave } from './shared/prix.js';
 
 const page = document.getElementById('page');
 const entete = document.getElementById('entete');
-const filtres = { recherche: '', couleur: '', stock: 'en-cave' };
+const filtres = { recherche: '', couleur: '', stock: 'en-cave', garde: '' };
 let config;
 
 // Chaque affichage prend un numéro : une réponse lente n'écrase pas la page suivante.
@@ -84,9 +86,13 @@ async function vueCave() {
     const visibles = bouteilles.filter((b) =>
       (filtres.stock === 'toutes' || (filtres.stock === 'en-cave') === b.quantite > 0)
       && (!filtres.couleur || b.couleur === filtres.couleur)
+      && (!filtres.garde || (b.quantite > 0 && conseiller(b).statut === filtres.garde))
       && correspond(b, filtres.recherche));
+    // Un conseil choisi trie par urgence : ce qui se referme le plus tôt d'abord.
+    const fin = (b) => conseiller(b).fenetre?.fin ?? 9999;
+    if (filtres.garde) visibles.sort((a, b) => fin(a) - fin(b));
     total.textContent = pluriel(visibles.reduce((somme, b) => somme + b.quantite, 0), 'bouteille');
-    valeur.textContent = decrireValeur(valeurCave(visibles), Boolean(filtres.couleur || filtres.recherche.trim()));
+    valeur.textContent = decrireValeur(valeurCave(visibles), Boolean(filtres.couleur || filtres.garde || filtres.recherche.trim()));
     valeur.hidden = !valeur.textContent;
     liste.replaceChildren(...visibles.map(ligne));
     liste.hidden = !visibles.length;
@@ -111,7 +117,8 @@ async function vueCave() {
           b.cuvee && h('span', {}, b.cuvee),
           h('span', { className: 'discret' }, resume(b)),
           b.emplacement && h('span', { className: 'discret' }, b.emplacement),
-          aUnPrix(b) && h('span', { className: 'discret' }, decrireEstimation(b)))),
+          aUnPrix(b) && h('span', { className: 'discret' }, decrireEstimation(b)),
+          b.quantite > 0 && etiquetteGarde(b))),
       h('span', { className: 'quantite', title: 'En cave' }, String(b.quantite)),
       b.quantite > 0 && sortir);
   }
@@ -132,6 +139,7 @@ async function vueCave() {
     h('div', {}, total, valeur),
     h('div', { className: 'filtres' }, recherche,
       choix('couleur', 'Couleur', [['', 'Toutes couleurs'], ...COULEURS.map((c) => [c, c[0].toUpperCase() + c.slice(1)])]),
+      choix('garde', 'Conseil de garde', [['', 'Tous conseils'], ...Object.entries(STATUTS)]),
       choix('stock', 'Stock', [['en-cave', 'En cave'], ['epuisees', 'Épuisées'], ['toutes', 'Toutes']])),
     erreur, liste, aucun,
     h('div', { className: 'actions' }, boutonDeconnexion()),
@@ -330,6 +338,7 @@ async function vueFiche(id) {
       h('div', { className: 'bloc' },
         h('dl', {}, infos.flatMap(([nom, valeur]) => [h('dt', {}, nom), h('dd', {}, String(valeur))])),
         h('div', { className: 'actions' }, h('a', { className: 'bouton', href: `#/bouteille/${b.id}/modifier` }, 'Modifier la fiche')))),
+    blocGarde(b),
     h('section', { className: 'bloc' },
       h('h2', {}, 'Entrées et sorties'),
       formulaireMouvement(b),
