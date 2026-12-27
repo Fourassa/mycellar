@@ -16,14 +16,22 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 
-export function creerApp({ base, acces, lireEtiquette }) {
+/**
+ * `tunnel` sert un port réservé à Cloudflare Tunnel, jamais publié sur le réseau local.
+ * Là seulement, l'adresse du visiteur annoncée par Cloudflare est crue et le HTTPS est certain.
+ */
+export function creerApp({ base, acces, lireEtiquette, tunnel = false }) {
+  const adresseVisiteur = (req) => (tunnel && req.headers['cf-connecting-ip']) || req.socket.remoteAddress;
+  const enHttps = (req) => tunnel || req.headers['x-forwarded-proto'] === 'https';
+
   const routes = [
     ['POST', /^\/api\/session$/, async ({ req, res }) => {
-      const jeton = acces.ouvrir((await corpsJson(req)).mot_de_passe, req.socket.remoteAddress);
-      res.setHeader('Set-Cookie', cookie(req, jeton, DUREE_SESSION / 1000));
+      const { mot_de_passe } = await corpsJson(req);
+      const jeton = acces.ouvrir(mot_de_passe, adresseVisiteur(req), tunnel ? 'internet' : 'local');
+      res.setHeader('Set-Cookie', cookie(jeton, DUREE_SESSION / 1000, enHttps(req)));
     }],
     ['DELETE', /^\/api\/session$/, ({ req, res }) => {
-      res.setHeader('Set-Cookie', cookie(req, '', 0));
+      res.setHeader('Set-Cookie', cookie('', 0, enHttps(req)));
     }],
     ['GET', /^\/api\/config$/, () => ({ lecture_etiquette: Boolean(lireEtiquette) })],
     ['POST', /^\/api\/etiquettes$/, async ({ req }) => {
@@ -71,6 +79,10 @@ export function creerApp({ base, acces, lireEtiquette }) {
 
   return http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (tunnel) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
     try {
       const chemin = decodeURIComponent(new URL(req.url, 'http://local').pathname);
       if (chemin.startsWith('/api/')) await traiterApi(req, res, chemin);
@@ -100,9 +112,8 @@ function json(res, statut, donnees) {
 
 const NOM_COOKIE = 'mycellar_session';
 
-function cookie(req, valeur, duree) {
-  const https = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-  return `${NOM_COOKIE}=${valeur}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${duree}${https}`;
+function cookie(valeur, duree, https) {
+  return `${NOM_COOKIE}=${valeur}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${duree}${https ? '; Secure' : ''}`;
 }
 
 function lireCookie(req) {

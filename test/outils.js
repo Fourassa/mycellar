@@ -15,10 +15,10 @@ export const ecouter = (serveur) =>
   });
 
 /** Démarre un vrai serveur sur un dossier temporaire, effacé à la fin du test. */
-export async function demarrer(t, { lireEtiquette = null } = {}) {
+export async function demarrer(t, { lireEtiquette = null, tunnel = false } = {}) {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'mycellar-'));
   const base = ouvrirBase(dossier);
-  const app = creerApp({ base, acces: creerAcces(MOT_DE_PASSE, 'sel'), lireEtiquette });
+  const app = creerApp({ base, acces: creerAcces(MOT_DE_PASSE, 'sel'), lireEtiquette, tunnel });
   const url = await ecouter(app);
   t.after(() => {
     app.close();
