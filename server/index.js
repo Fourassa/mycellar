@@ -4,13 +4,10 @@ import path from 'node:path';
 import { creerAcces } from './acces.js';
 import { creerApp } from './app.js';
 import { ouvrirBase } from './base.js';
-import { creerLecteur } from './etiquette.js';
+import { choisirLecteur } from './etiquette.js';
 
 const {
   MOT_DE_PASSE = '',
-  ANTHROPIC_API_KEY,
-  ANTHROPIC_BASE_URL,
-  MODELE_ETIQUETTE,
   DOSSIER_DONNEES,
   PORT,
 } = process.env;
@@ -22,19 +19,16 @@ if (MOT_DE_PASSE.length < 8) {
 
 const dossier = path.resolve(DOSSIER_DONNEES || 'data');
 const base = ouvrirBase(dossier);
+const lireEtiquette = choisirLecteur(process.env);
 const app = creerApp({
   base,
   acces: creerAcces(MOT_DE_PASSE, lireSel(dossier)),
-  lireEtiquette: creerLecteur({
-    cle: ANTHROPIC_API_KEY,
-    modele: MODELE_ETIQUETTE || 'claude-opus-5-6',
-    baseURL: ANTHROPIC_BASE_URL || undefined,
-  }),
+  lireEtiquette,
 });
 
 app.listen(Number(PORT) || 3000, () => {
   console.log(`mycellar écoute sur le port ${app.address().port}`);
-  if (!ANTHROPIC_API_KEY) console.log("ANTHROPIC_API_KEY absente : la lecture d'étiquette est désactivée.");
+  if (!lireEtiquette) console.log("Aucun service de lecture configuré : la lecture d'étiquette est désactivée.");
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

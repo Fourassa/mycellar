@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { creerLecteur } from '../server/etiquette.js';
-import { demarrer, fausseApiClaude, JPEG, messageClaude } from './outils.js';
+import { choisirLecteur, creerLecteurClaude, creerLecteurCloudflare } from '../server/etiquette.js';
+import { demarrer, fausseApi, JPEG, messageClaude, messageCloudflare } from './outils.js';
 
 const LUE = {
   etiquette_visible: true, domaine: 'Domaine Exemple', cuvee: null, appellation: 'Chablis', region: 'Bourgogne',
@@ -9,17 +9,20 @@ const LUE = {
 };
 const CLE = 'cle-de-test';
 
-async function preparer(t, repondre) {
+const parClaude = (baseURL) => creerLecteurClaude({ cle: CLE, baseURL });
+const parCloudflare = (baseURL) => creerLecteurCloudflare({ compte: 'compte-de-test', jeton: CLE, baseURL });
+
+async function preparer(t, creer, repondre) {
   t.mock.method(console, 'error', () => {});
-  const claude = await fausseApiClaude(t, repondre);
-  const lireEtiquette = creerLecteur({ cle: CLE, modele: 'claude-opus-5-6', baseURL: claude.url });
+  const api = await fausseApi(t, repondre);
+  const lireEtiquette = creer(api.url);
   const serveur = await demarrer(t, { lireEtiquette });
   await serveur.connecter();
-  return { ...serveur, recues: claude.recues };
+  return { ...serveur, recues: api.recues };
 }
 
-test("une photo donne une fiche préremplie, avec les champs à vérifier", async (t) => {
-  const { appeler, recues } = await preparer(t, () => messageClaude(LUE));
+test("Claude : une photo donne une fiche préremplie, avec les champs à vérifier", async (t) => {
+  const { appeler, recues } = await preparer(t, parClaude, () => messageClaude(LUE));
   const { statut, corps } = await appeler('POST', '/api/etiquettes', JPEG);
   assert.equal(statut, 200);
   const { etiquette_visible, a_verifier, ...fiche } = LUE;
@@ -31,9 +34,9 @@ test("une photo donne une fiche préremplie, avec les champs à vérifier", asyn
   assert.equal(envoi.output_config.format.type, 'json_schema');
 });
 
-test("les échecs de lecture donnent un message clair, sans fuite de détail", async (t) => {
+test("Claude : les échecs de lecture donnent un message clair, sans fuite de détail", async (t) => {
   let reponse;
-  const { appeler } = await preparer(t, () => reponse);
+  const { appeler } = await preparer(t, parClaude, () => reponse);
   const erreurApi = (statut, type) => ({ statut, corps: { type: 'error', error: { type, message: 'detail-interne' } } });
   const cas = [
     [messageClaude({ ...LUE, etiquette_visible: false }), 422, /Aucune étiquette lisible/],
@@ -52,8 +55,50 @@ test("les échecs de lecture donnent un message clair, sans fuite de détail", a
   }
 });
 
+test("Cloudflare : une photo donne une fiche préremplie, avec les champs à vérifier", async (t) => {
+  let contenu = JSON.stringify(LUE);
+  const { appeler, recues } = await preparer(t, parCloudflare, () => messageCloudflare(contenu));
+  const { etiquette_visible, a_verifier, ...fiche } = LUE;
+  const { statut, corps } = await appeler('POST', '/api/etiquettes', JPEG);
+  assert.equal(statut, 200);
+  assert.deepEqual(corps, { fiche, a_verifier: ['region'] });
+
+  const [{ chemin, corps: envoi, entetes }] = recues;
+  assert.equal(chemin, '/accounts/compte-de-test/ai/v1/chat/completions');
+  assert.equal(entetes.authorization, `Bearer ${CLE}`);
+  assert.equal(envoi.messages[1].content[0].image_url.url, `data:image/jpeg;base64,${JPEG.toString('base64')}`);
+  assert.equal(envoi.response_format.type, 'json_schema');
+
+  contenu = `\`\`\`json\n${contenu}\n\`\`\``;
+  assert.deepEqual((await appeler('POST', '/api/etiquettes', JPEG)).corps.fiche, fiche);
+});
+
+test("Cloudflare : les échecs de lecture donnent un message clair, sans fuite de détail", async (t) => {
+  let reponse;
+  const { appeler } = await preparer(t, parCloudflare, () => reponse);
+  const erreurApi = (statut, code) => ({ statut, corps: { success: false, errors: [{ code, message: 'detail-interne' }] } });
+  const cas = [
+    [messageCloudflare(JSON.stringify({ ...LUE, etiquette_visible: false })), 422, /Aucune étiquette lisible/],
+    [messageCloudflare(JSON.stringify(LUE), 'length'), 502, /à la main/],
+    [messageCloudflare('Voici un vin'), 502, /à la main/],
+    [messageCloudflare(null), 502, /à la main/],
+    [messageCloudflare('{"domaine":3}'), 502, /à la main/],
+    [erreurApi(401, 10000), 502, /jeton Cloudflare/],
+    [erreurApi(429, 3036), 503, /quota gratuit/],
+    [erreurApi(429, 3040), 503, /saturé/],
+    [erreurApi(400, 5007), 502, /à la main/],
+  ];
+  for (const [simulee, statut, message] of cas) {
+    reponse = simulee;
+    const recue = await appeler('POST', '/api/etiquettes', JPEG);
+    assert.equal(recue.statut, statut);
+    assert.match(recue.corps.erreur, message);
+    assert.doesNotMatch(JSON.stringify(recue.corps), /detail-interne|cle-de-test/);
+  }
+});
+
 test('sans clé, la lecture est annoncée comme indisponible', async (t) => {
-  assert.equal(creerLecteur({ cle: '' }), null);
+  assert.equal(choisirLecteur({ CLOUDFLARE_ACCOUNT_ID: 'compte', CLOUDFLARE_API_TOKEN: '', ANTHROPIC_API_KEY: '' }), null);
   const { appeler, connecter } = await demarrer(t);
   await connecter();
   assert.deepEqual((await appeler('GET', '/api/config')).corps, { lecture_etiquette: false });
