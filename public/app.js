@@ -1,6 +1,6 @@
-import { api, urlPhoto } from './api.js';
+import { api, URL_LISTE, URL_PLAN, urlPhoto } from './api.js';
 import { vueBienvenue, vueCompte, vueConnexion, vueInformations } from './compte-vue.js';
-import { annoncer, h, occuper } from './dom.js';
+import { annoncer, h, lienPdf, occuper } from './dom.js';
 import { aujourdhui, formulaireFiche, lireFormulaire } from './formulaire.js';
 import { blocGarde, etiquetteGarde } from './garde-vue.js';
 import { preparerPhoto } from './photo.js';
@@ -154,6 +154,8 @@ async function vueCave() {
   remplir();
   return [
     h('div', {}, total, valeur),
+    h('div', { className: 'actions' },
+      lienPdf(URL_LISTE, 'Liste en PDF'), zones.length > 0 && lienPdf(URL_PLAN, 'Plan des zones en PDF')),
     h('div', { className: 'filtres' }, recherche,
       plusieursTypes && choix('type', 'Type de bouteille', [['', 'Tous types'], ...typesPresents.map((type) => [type, TYPES[type].tous])]),
       choixCouleur,
