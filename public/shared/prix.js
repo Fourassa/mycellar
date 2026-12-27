@@ -16,6 +16,11 @@ export function formaterPrix(centimes) {
   return Number.isInteger(centimes) ? formatEuros.format(centimes / 100) : 'Prix inconnu';
 }
 
+/** Valeur d'un champ de saisie : 2490 donne « 24,90 ». */
+export function centimesEnSaisie(centimes) {
+  return Number.isInteger(centimes) ? (centimes / 100).toFixed(2).replace('.', ',') : '';
+}
+
 /** Lit une saisie telle que « 1 234,50 € » et rend des centimes. Lève une Error si elle est ambiguë ou invalide. */
 export function lirePrix(saisie) {
   const texte = String(saisie ?? '').replace(/[\s€]/g, '');
@@ -99,6 +104,18 @@ export function valeurCave(bouteilles, aujourdhui = dateDuJour()) {
   }
   r.complet = r.sans_prix === 0;
   return r;
+}
+
+/** Phrase affichée au-dessus de l'inventaire ; vide s'il n'y a aucune bouteille. */
+export function decrireValeur(v, selection = false) {
+  if (!v.bouteilles) return '';
+  const titre = selection ? 'Valeur estimée de la sélection' : 'Valeur estimée de la cave';
+  if (!v.estimees) return `${titre} : aucune bouteille n'a de prix`;
+  return [
+    `${titre} : ${formaterPrix(v.total_centimes)}`,
+    v.sans_prix && `${v.sans_prix} sans prix, non comptée${v.sans_prix > 1 ? 's' : ''}`,
+    v.a_reviser && `${v.a_reviser} avec un prix à revoir`,
+  ].filter(Boolean).join(' · ');
 }
 
 /** Liens que l'utilisateur ouvre lui-même pour relever un prix. Le site ne lit pas ces pages. */

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  decrireEstimation, estAReviser, formaterPrix, liensRecherche, lirePrix, preparerEstimation, valeurCave,
+  centimesEnSaisie, decrireEstimation, decrireValeur, estAReviser, formaterPrix, liensRecherche, lirePrix, preparerEstimation, valeurCave,
 } from '../public/shared/prix.js';
+import { demarrer } from './outils.js';
 
 const JOUR = '2026-12-27';
 const normal = (s) => s.replace(/[\u00a0\u202f]/g, ' ');
@@ -90,4 +91,37 @@ test('la migration ajoute les champs et refuse un prix nul ou négatif', () => {
   assert.equal(db.prepare('SELECT prix_centimes FROM bouteilles').get().prix_centimes, null);
   db.exec("UPDATE bouteilles SET prix_centimes = 2490, prix_source = 'caviste', prix_date = '2026-12-27'");
   assert.throws(() => db.exec('UPDATE bouteilles SET prix_centimes = 0'), /CHECK/);
+});
+
+test('le prix enregistré se relit tel quel dans le formulaire', () => {
+  for (const c of [1, 2490, 123450]) assert.equal(lirePrix(centimesEnSaisie(c)), c);
+  assert.equal(centimesEnSaisie(null), '');
+});
+
+test('résume la valeur de la cave ou de la sélection', () => {
+  const v = { total_centimes: 7030, bouteilles: 9, estimees: 5, sans_prix: 4, a_reviser: 2 };
+  assert.equal(normal(decrireValeur(v)),
+    'Valeur estimée de la cave : 70,30 € · 4 sans prix, non comptées · 2 avec un prix à revoir');
+  assert.equal(decrireValeur({ ...v, estimees: 0 }, true), "Valeur estimée de la sélection : aucune bouteille n'a de prix");
+  assert.equal(decrireValeur({ bouteilles: 0 }), '');
+});
+
+test("l'API garde le prix avec sa source et sa date, et l'efface", async (t) => {
+  const { appeler, connecter } = await demarrer(t);
+  await connecter();
+  const prix = { prix_centimes: 2490, prix_source: 'caviste', prix_date: '2026-12-01' };
+  const { corps: creee } = await appeler('POST', '/api/bouteilles', { domaine: 'Test', quantite: 2, ...prix });
+  assert.deepEqual([creee.prix_centimes, creee.prix_source, creee.prix_date], [2490, 'caviste', '2026-12-01']);
+  const { corps: effacee } = await appeler('PUT', `/api/bouteilles/${creee.id}`, { domaine: 'Test' });
+  assert.deepEqual([effacee.prix_centimes, effacee.prix_source, effacee.prix_date], [null, null, null]);
+
+  for (const [champ, manque] of [
+    ['prix_source', { ...prix, prix_source: null }], ['prix_date', { ...prix, prix_date: null }],
+    ['prix_centimes', { ...prix, prix_centimes: null }], ['prix_centimes', { ...prix, prix_centimes: 0 }],
+    ['prix_centimes', { ...prix, prix_centimes: 24.9 }],
+  ]) {
+    const { statut, corps } = await appeler('POST', '/api/bouteilles', { domaine: 'Test', ...manque });
+    assert.equal(statut, 400);
+    assert.equal(corps.champ, champ);
+  }
 });
