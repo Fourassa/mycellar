@@ -1,0 +1,377 @@
+import { api, urlPhoto } from './api.js';
+import { annoncer, h, occuper } from './dom.js';
+import { aujourdhui, formulaireFiche, lireFormulaire } from './formulaire.js';
+import { preparerPhoto } from './photo.js';
+import { contenance, correspond, COULEURS, pluriel, resume, trouverIdentique } from './shared/bouteille.js';
+
+const page = document.getElementById('page');
+const entete = document.getElementById('entete');
+const filtres = { recherche: '', couleur: '', stock: 'en-cave' };
+let config;
+
+// Chaque affichage prend un numéro : une réponse lente n'écrase pas la page suivante.
+let affichage = 0;
+
+const vues = [
+  [/^#\/ajouter$/, vueAjout],
+  [/^#\/bouteille\/(\d+)$/, vueFiche],
+  [/^#\/bouteille\/(\d+)\/modifier$/, vueModification],
+];
+
+async function afficher() {
+  const numero = ++affichage;
+  const adresse = location.hash;
+  const trouvee = vues.find(([motif]) => motif.test(adresse));
+  const [vue, id] = trouvee ? [trouvee[1], trouvee[0].exec(adresse)[1]] : [vueCave];
+  try {
+    config ??= await api.config();
+    const contenu = await vue(id);
+    if (numero !== affichage) return;
+    entete.hidden = false;
+    page.replaceChildren(...contenu);
+    scrollTo(0, 0);
+  } catch (erreur) {
+    if (numero !== affichage || erreur.statut === 401) return;
+    page.replaceChildren(
+      h('p', { className: 'erreur', role: 'alert' }, erreur.message),
+      h('div', { className: 'actions' }, h('button', { onclick: afficher }, 'Réessayer'), h('a', { href: '#/' }, 'Retour à la cave')),
+    );
+  }
+}
+
+function aller(adresse) {
+  if (location.hash === adresse) afficher();
+  else location.hash = adresse;
+}
+
+function vueConnexion() {
+  affichage += 1;
+  entete.hidden = true;
+  const erreur = h('p', { className: 'erreur', role: 'alert' });
+  const saisie = h('input', { type: 'password', name: 'mot_de_passe', autocomplete: 'current-password', required: true });
+  const bouton = h('button', { className: 'principal' }, 'Entrer');
+  page.replaceChildren(h('form', {
+    className: 'connexion',
+    onsubmit: (evenement) => {
+      evenement.preventDefault();
+      occuper(bouton, erreur, async () => {
+        await api.connecter(saisie.value);
+        await afficher();
+      });
+    },
+  }, h('h1', {}, 'Ma cave'), h('label', {}, 'Mot de passe', saisie), erreur, bouton));
+  saisie.focus();
+}
+
+async function vueCave() {
+  const bouteilles = await api.lister();
+  if (!bouteilles.length) {
+    return [h('div', { className: 'vide' },
+      h('h1', {}, 'Votre cave est vide'),
+      h('p', { className: 'discret' }, "Photographiez une étiquette pour ajouter votre première bouteille."),
+      h('a', { className: 'bouton principal', href: '#/ajouter' }, 'Ajouter une bouteille'),
+      boutonDeconnexion())];
+  }
+
+  const liste = h('ul', { className: 'inventaire' });
+  const total = h('h1');
+  const aucun = h('p', { className: 'discret' }, 'Aucune bouteille ne correspond à ces critères.');
+  const erreur = h('p', { className: 'erreur', role: 'alert' });
+
+  function remplir() {
+    const visibles = bouteilles.filter((b) =>
+      (filtres.stock === 'toutes' || (filtres.stock === 'en-cave') === b.quantite > 0)
+      && (!filtres.couleur || b.couleur === filtres.couleur)
+      && correspond(b, filtres.recherche));
+    total.textContent = pluriel(visibles.reduce((somme, b) => somme + b.quantite, 0), 'bouteille');
+    liste.replaceChildren(...visibles.map(ligne));
+    liste.hidden = !visibles.length;
+    aucun.hidden = visibles.length > 0;
+  }
+
+  function ligne(b) {
+    const sortir = h('button', {
+      'aria-label': `Sortir une bouteille de ${b.domaine}`,
+      onclick: () => occuper(sortir, erreur, async () => {
+        Object.assign(b, await api.deplacer(b.id, { type: 'sortie', nombre: 1, date: aujourdhui() }));
+        annoncer(`1 bouteille de ${b.domaine} sortie, reste ${b.quantite}`);
+        remplir();
+      }),
+    }, 'Sortir');
+    return h('li', { className: b.quantite ? '' : 'epuise' },
+      h('a', { href: `#/bouteille/${b.id}` },
+        h('span', { className: `teinte ${b.couleur ?? ''}` }),
+        b.photo && h('img', { className: 'vignette', src: urlPhoto(b), alt: '', loading: 'lazy' }),
+        h('span', { className: 'texte' },
+          h('strong', {}, b.domaine),
+          b.cuvee && h('span', {}, b.cuvee),
+          h('span', { className: 'discret' }, resume(b)),
+          b.emplacement && h('span', { className: 'discret' }, b.emplacement))),
+      h('span', { className: 'quantite', title: 'En cave' }, String(b.quantite)),
+      b.quantite > 0 && sortir);
+  }
+
+  const choix = (nom, titre, options) => {
+    const liste = h('select', { 'aria-label': titre, onchange: () => { filtres[nom] = liste.value; remplir(); } },
+      options.map(([valeur, texte]) => h('option', { value: valeur }, texte)));
+    liste.value = filtres[nom];
+    return liste;
+  };
+  const recherche = h('input', {
+    type: 'search', placeholder: 'Domaine, appellation, année', 'aria-label': 'Rechercher', value: filtres.recherche,
+    oninput: () => { filtres.recherche = recherche.value; remplir(); },
+  });
+
+  remplir();
+  return [
+    total,
+    h('div', { className: 'filtres' }, recherche,
+      choix('couleur', 'Couleur', [['', 'Toutes couleurs'], ...COULEURS.map((c) => [c, c[0].toUpperCase() + c.slice(1)])]),
+      choix('stock', 'Stock', [['en-cave', 'En cave'], ['epuisees', 'Épuisées'], ['toutes', 'Toutes']])),
+    erreur, liste, aucun,
+    h('div', { className: 'actions' }, boutonDeconnexion()),
+  ];
+}
+
+function boutonDeconnexion() {
+  return h('button', {
+    className: 'lien',
+    onclick: async () => {
+      try {
+        await api.deconnecter();
+        vueConnexion();
+      } catch (erreur) {
+        annoncer(erreur.message);
+      }
+    },
+  }, 'Se déconnecter');
+}
+
+/** Deux boutons distincts : certains téléphones Android ne proposent pas l'appareil photo sinon. */
+function boutonsPhoto(surPhoto) {
+  const bouton = (texte, classe, attributs) => h('label', { className: `bouton ${classe}` }, texte,
+    h('input', {
+      type: 'file', accept: 'image/*', ...attributs,
+      onchange: ({ target }) => {
+        const [fichier] = target.files;
+        target.value = '';
+        if (fichier) surPhoto(fichier);
+      },
+    }));
+  return h('div', { className: 'actions' },
+    bouton("Photographier l'étiquette", 'principal', { capture: 'environment' }),
+    bouton('Choisir une image', '', {}));
+}
+
+async function vueAjout() {
+  let photo = null;
+  let urlApercu = null;
+  let lecture = 0;
+  const apercu = h('img', { className: 'photo', alt: "Photo de l'étiquette", hidden: true });
+  const etat = h('p', { role: 'status', className: 'discret' });
+  const erreur = h('p', { className: 'erreur', role: 'alert' });
+  const zoneFiche = h('div');
+  const boutons = boutonsPhoto(surPhoto);
+  const manuel = h('button', { className: 'lien', onclick: () => montrerFiche() }, 'Remplir la fiche à la main');
+
+  if (!config.lecture_etiquette) {
+    etat.textContent = "La lecture automatique n'est pas configurée sur le serveur. La photo sera gardée et la fiche se remplit à la main.";
+  }
+
+  function montrerFiche(fiche, aVerifier) {
+    manuel.hidden = true;
+    zoneFiche.replaceChildren(formulaireFiche({
+      fiche, aVerifier, premiereEntree: true, libelle: 'Enregistrer dans la cave', enregistrer,
+    }));
+  }
+
+  async function surPhoto(fichier) {
+    const numero = ++lecture;
+    erreur.textContent = '';
+    etat.textContent = 'Préparation de la photo…';
+    try {
+      const prete = await preparerPhoto(fichier);
+      if (numero !== lecture) return;
+      photo = prete;
+      if (urlApercu) URL.revokeObjectURL(urlApercu);
+      urlApercu = URL.createObjectURL(photo);
+      apercu.src = urlApercu;
+      apercu.hidden = false;
+      etat.textContent = '';
+      if (!config.lecture_etiquette) {
+        if (!zoneFiche.firstChild) montrerFiche();
+        return;
+      }
+      etat.textContent = "Lecture de l'étiquette…";
+      const { fiche, a_verifier } = await api.lireEtiquette(photo);
+      if (numero !== lecture) return;
+      etat.textContent = a_verifier.length
+        ? 'Fiche préremplie. Vérifiez en priorité les champs en jaune.'
+        : 'Fiche préremplie. Relisez-la avant de l’enregistrer.';
+      montrerFiche(fiche, a_verifier);
+    } catch (e) {
+      if (numero !== lecture) return;
+      etat.textContent = '';
+      erreur.textContent = e.message;
+      // Une saisie déjà commencée n'est pas effacée par une lecture ratée.
+      if (photo && !zoneFiche.firstChild) montrerFiche();
+    }
+  }
+
+  async function enregistrer(donnees) {
+    const identique = trouverIdentique(await api.lister(), donnees);
+    if (identique) proposerRegroupement(identique, donnees);
+    else await creer(donnees);
+  }
+
+  async function creer(donnees) {
+    const creee = await api.creer(donnees);
+    await terminer(creee, `${creee.domaine} ajouté à la cave`);
+  }
+
+  async function terminer(bouteille, message) {
+    // La fiche est déjà enregistrée : un échec de la photo ne doit pas inviter à la recréer.
+    let suite = message;
+    if (photo && !bouteille.photo) {
+      try {
+        await api.envoyerPhoto(bouteille.id, photo);
+      } catch {
+        suite = `${message}, mais la photo n'a pas pu être envoyée`;
+      }
+    }
+    annoncer(suite);
+    aller(`#/bouteille/${bouteille.id}`);
+  }
+
+  function proposerRegroupement(identique, donnees) {
+    const formulaire = zoneFiche.querySelector('form');
+    const erreurAvis = h('p', { className: 'erreur', role: 'alert' });
+    const bouton = (texte, classe, action) => {
+      const b = h('button', { type: 'button', className: classe, onclick: () => occuper(b, erreurAvis, action) }, texte);
+      return b;
+    };
+    formulaire.querySelector('.avis')?.remove();
+    const avis = h('div', { className: 'avis' },
+      h('p', {}, `Ce vin a déjà une fiche, avec ${pluriel(identique.quantite, 'bouteille')} en cave.`),
+      h('div', { className: 'actions' },
+        bouton(`Ajouter ${donnees.quantite} à cette fiche`, 'principal', async () => {
+          const { quantite: nombre, date } = donnees;
+          await terminer(await api.deplacer(identique.id, { type: 'entree', nombre, date }), 'Stock mis à jour');
+        }),
+        bouton('Créer une fiche séparée', '', () => creer(donnees))),
+      erreurAvis);
+    // Une correction après coup rend la proposition caduque.
+    formulaire.addEventListener('input', () => avis.remove(), { once: true });
+    formulaire.append(avis);
+    avis.scrollIntoView({ block: 'nearest' });
+  }
+
+  return [
+    h('h1', {}, 'Ajouter une bouteille'),
+    h('div', { className: 'bloc' }, boutons, etat, erreur, h('div', {}, manuel)),
+    h('div', { className: 'avec-photo' }, apercu, zoneFiche),
+  ];
+}
+
+async function vueFiche(id) {
+  const [b, mouvements] = await Promise.all([api.lire(id), api.mouvements(id)]);
+  const erreurPhoto = h('p', { className: 'erreur', role: 'alert' });
+  const infos = [
+    ['Cuvée', b.cuvee], ['Appellation', b.appellation], ['Millésime', b.millesime ?? 'Non millésimé'],
+    ['Couleur', b.couleur], ['Région', b.region], ['Pays', b.pays], ['Contenance', contenance(b.contenance_cl)],
+    ['Emplacement', b.emplacement], ['Notes', b.notes],
+  ].filter(([, valeur]) => valeur);
+
+  const changerPhoto = boutonsPhoto(async (fichier) => {
+    erreurPhoto.textContent = '';
+    try {
+      await api.envoyerPhoto(b.id, await preparerPhoto(fichier));
+      afficher();
+    } catch (erreur) {
+      erreurPhoto.textContent = erreur.message;
+    }
+  });
+  const suppression = h('button', { className: 'lien danger', onclick: confirmer }, 'Supprimer la fiche');
+  function confirmer() {
+    const erreur = h('p', { className: 'erreur', role: 'alert' });
+    const oui = h('button', {
+      className: 'danger',
+      onclick: () => occuper(oui, erreur, async () => {
+        await api.supprimer(b.id);
+        annoncer('Fiche supprimée');
+        aller('#/');
+      }),
+    }, 'Supprimer définitivement');
+    const avis = h('div', { className: 'avis' },
+      h('p', {}, 'La fiche, sa photo et son historique seront effacés. Pour une bouteille bue, enregistrez plutôt une sortie.'),
+      h('div', { className: 'actions' }, oui, h('button', { onclick: () => avis.replaceWith(suppression) }, 'Annuler')),
+      erreur);
+    suppression.replaceWith(avis);
+  }
+
+  return [
+    h('p', {}, h('a', { href: '#/' }, 'Retour à la cave')),
+    h('div', { className: 'titre-fiche' },
+      h('span', { className: `teinte ${b.couleur ?? ''}` }),
+      h('div', {}, h('h1', {}, b.domaine), h('p', {}, `${pluriel(b.quantite, 'bouteille')} en cave`))),
+    h('div', { className: 'avec-photo' },
+      h('div', { className: 'bloc' },
+        b.photo && h('img', { className: 'photo', src: urlPhoto(b), alt: `Étiquette de ${b.domaine}` }),
+        b.photo ? h('details', {}, h('summary', {}, 'Changer la photo'), changerPhoto) : changerPhoto,
+        erreurPhoto),
+      h('div', { className: 'bloc' },
+        h('dl', {}, infos.flatMap(([nom, valeur]) => [h('dt', {}, nom), h('dd', {}, String(valeur))])),
+        h('div', { className: 'actions' }, h('a', { className: 'bouton', href: `#/bouteille/${b.id}/modifier` }, 'Modifier la fiche')))),
+    h('section', { className: 'bloc' },
+      h('h2', {}, 'Entrées et sorties'),
+      formulaireMouvement(b),
+      h('ul', { className: 'journal' }, mouvements.map((m) => h('li', {},
+        h('span', {}, new Date(`${m.date}T12:00`).toLocaleDateString('fr-FR')),
+        h('b', {}, `${m.type === 'entree' ? '+' : '−'}${m.nombre}`),
+        h('span', {}, m.motif ?? (m.type === 'entree' ? 'Entrée' : 'Sortie')))))),
+    suppression,
+  ];
+}
+
+function formulaireMouvement(b) {
+  const erreur = h('p', { className: 'erreur large', role: 'alert' });
+  const envoyer = (type) => (evenement) => {
+    evenement.preventDefault();
+    if (!formulaire.reportValidity()) return;
+    occuper(evenement.currentTarget, erreur, async () => {
+      await api.deplacer(b.id, { type, ...lireFormulaire(formulaire) });
+      annoncer(type === 'entree' ? 'Entrée enregistrée' : 'Sortie enregistrée');
+      await afficher();
+    });
+  };
+  const formulaire = h('form', { className: 'mouvement', onsubmit: (e) => e.preventDefault() },
+    h('label', {}, 'Nombre', h('input', { type: 'number', name: 'nombre', min: 1, max: 10000, value: 1, required: true, inputMode: 'numeric' })),
+    h('label', {}, 'Date', h('input', { type: 'date', name: 'date', value: aujourdhui(), required: true })),
+    h('label', { className: 'large' }, 'Motif (facultatif)', h('input', { name: 'motif', maxLength: 200, placeholder: 'Bue, offerte, achat au domaine' })),
+    erreur,
+    h('div', { className: 'actions large' },
+      h('button', { type: 'button', className: 'principal', disabled: b.quantite === 0, onclick: envoyer('sortie') }, 'Sortir de la cave'),
+      h('button', { type: 'button', onclick: envoyer('entree') }, 'Entrer en cave')));
+  return formulaire;
+}
+
+async function vueModification(id) {
+  const fiche = await api.lire(id);
+  return [
+    h('p', {}, h('a', { href: `#/bouteille/${id}` }, 'Annuler')),
+    h('h1', {}, 'Modifier la fiche'),
+    formulaireFiche({
+      fiche,
+      libelle: 'Enregistrer',
+      enregistrer: async (donnees) => {
+        await api.modifier(id, donnees);
+        annoncer('Fiche enregistrée');
+        aller(`#/bouteille/${id}`);
+      },
+    }),
+  ];
+}
+
+addEventListener('hashchange', afficher);
+addEventListener('session-expiree', vueConnexion);
+afficher();
