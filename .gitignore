@@ -1,0 +1,88 @@
+# Dépôt public : tout fichier suivi par Git est visible par tout le monde.
+# Ce fichier n'agit pas sur un fichier déjà suivi, ni sur une clé écrite dans le code.
+
+# --- Secrets et variables d'environnement ---
+.env
+.env.*
+*.env
+.envrc
+# Modèles sans valeur réelle, à garder dans le dépôt
+!.env.example
+!.env.sample
+.dev.vars
+secrets/
+.secrets/
+secrets.*
+credentials.*
+*credentials*.json
+service-account*.json
+client_secret*.json
+.npmrc
+.pypirc
+.netrc
+.htpasswd
+
+# --- Clés et certificats ---
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.ppk
+*.kdbx
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+
+# --- Configuration locale (NAS, Docker, outils) ---
+docker-compose.override.yml
+docker-compose.override.yaml
+compose.override.yml
+compose.override.yaml
+*.local
+*.local.*
+.claude/settings.local.json
+
+# --- Données personnelles de la cave ---
+# Dossiers à la racine : base, photos d'étiquettes, exports et sauvegardes
+/data/
+/uploads/
+/backups/
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db
+*.db-*
+*.dump
+*.bak
+
+# --- Dépendances, builds et caches ---
+node_modules/
+dist/
+build/
+.cache/
+.vite/
+.next/
+coverage/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# --- Journaux et fichiers temporaires ---
+logs/
+*.log
+*.tmp
+
+# --- Système et éditeurs ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
