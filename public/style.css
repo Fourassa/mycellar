@@ -108,6 +108,7 @@ p.texte-long, .texte-long p { white-space: pre-line; }
 .teinte.effervescent { background: radial-gradient(circle, #fff8 1px, transparent 1.5px) 0 0 / 4px 6px, #cdae45; }
 .teinte.moelleux { background: #cf8a1c; }
 .teinte.fortifié { background: #59301c; }
+.teinte:is(.whisky, .rhum, .spiritueux) { background: linear-gradient(#0000 45%, #c07a2c 45%); box-shadow: inset 0 0 0 1px #c07a2c; }
 
 .photo { width: 100%; max-height: 24rem; object-fit: contain; border-radius: .6rem; background: var(--surface); border: 1px solid var(--trait); }
 .titre-fiche { display: flex; gap: .75rem; align-items: center; }
@@ -143,6 +144,7 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .bouchon.effervescent { background: #cdae45; color: #17211d; }
 .bouchon.moelleux { background: #cf8a1c; color: #17211d; }
 .bouchon.fortifié { background: #59301c; color: #fff; }
+.bouchon:is(.whisky, .rhum, .spiritueux) { background: #c07a2c; color: #17211d; }
 /* Cases qui disparaîtraient avec la taille en cours de saisie. */
 .case.perdue { border: 2px dashed var(--alerte); background: repeating-linear-gradient(45deg, transparent 0 .35rem, light-dark(#a3261f26, #ff9d9433) .35rem .45rem); }
 .case.perdue.courante { border: 3px solid var(--accent); }

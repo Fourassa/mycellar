@@ -1,13 +1,15 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
+import { garderChampsDuType, TYPES } from '../public/shared/types.js';
 import { ErreurApi } from './erreurs.js';
 import { COULEURS } from './fiche.js';
 
-const CHAMPS = ['domaine', 'cuvee', 'appellation', 'region', 'pays', 'couleur', 'millesime', 'contenance_cl'];
+const CHAMPS = ['type', 'domaine', 'cuvee', 'appellation', 'region', 'pays', 'couleur', 'millesime', 'age', 'degre', 'contenance_cl'];
 
 const Lecture = z.object({
   etiquette_visible: z.boolean(),
+  type: z.enum(Object.keys(TYPES)),
   domaine: z.string().nullable(),
   cuvee: z.string().nullable(),
   appellation: z.string().nullable(),
@@ -15,19 +17,24 @@ const Lecture = z.object({
   pays: z.string().nullable(),
   couleur: z.enum(COULEURS).nullable(),
   millesime: z.int().nullable(),
+  age: z.int().nullable(),
+  degre: z.number().nullable(),
   contenance_cl: z.number().nullable(),
   a_verifier: z.array(z.enum(CHAMPS)),
 });
 
-const CONSIGNE = `Tu lis des photos d'étiquettes de bouteilles de vin pour préremplir une fiche de cave. L'utilisateur relit et corrige ensuite la fiche.
+const CONSIGNE = `Tu lis des photos d'étiquettes de bouteilles, surtout de vin, pour préremplir une fiche de cave. L'utilisateur relit et corrige ensuite la fiche.
 
-- etiquette_visible : false si la photo ne montre pas d'étiquette de vin lisible ; mets alors null partout ailleurs et une liste vide.
-- domaine : le producteur (château, domaine, maison), avec la casse et les accents usuels.
-- cuvee : le nom de la cuvée, du climat ou du lieu-dit, seulement s'il est distinct du domaine et de l'appellation.
-- appellation : l'appellation seule, sans « Appellation ... Contrôlée » ; ajoute le classement (« Grand Cru », « 1er Cru ») s'il en fait partie.
-- region, pays : région viticole et pays, en français. Tu peux les déduire de l'appellation.
-- couleur : tu peux la déduire de l'appellation ou de la bouteille. « effervescent » pour tout vin à bulles, « moelleux » pour moelleux et liquoreux, « fortifié » pour les vins mutés.
-- millesime : uniquement l'année de récolte écrite sur la photo. Ne la devine jamais, et ne la confonds pas avec une date de fondation ou de médaille. null si elle n'est pas visible.
+- etiquette_visible : false si la photo ne montre pas d'étiquette de bouteille lisible ; mets alors « autre » pour le type, null partout ailleurs et une liste vide.
+- type : « vin » pour tous les vins, y compris champagnes, portos et autres vins mutés ; « whisky » (whiskey, bourbon et rye compris) ; « rhum » ; « spiritueux » pour les autres alcools forts et liqueurs (cognac, armagnac, gin, vodka, eau-de-vie…) ; « autre » pour le reste (bière, cidre, saké…).
+- domaine : le producteur (château, domaine, maison ; distillerie ou marque hors du vin), avec la casse et les accents usuels.
+- cuvee : le nom de la cuvée, du climat ou du lieu-dit, seulement s'il est distinct du domaine et de l'appellation. Hors du vin : le nom ou la finition de la bouteille, sans l'âge.
+- appellation : pour un vin seulement, l'appellation seule, sans « Appellation ... Contrôlée » ; ajoute le classement (« Grand Cru », « 1er Cru ») s'il en fait partie.
+- region, pays : région de production et pays, en français. Tu peux les déduire de l'appellation.
+- couleur : pour un vin seulement ; tu peux la déduire de l'appellation ou de la bouteille. « effervescent » pour tout vin à bulles, « moelleux » pour moelleux et liquoreux, « fortifié » pour les vins mutés.
+- millesime : uniquement l'année de récolte, ou de distillation, écrite sur la photo. Ne la devine jamais, et ne la confonds pas avec une date de fondation, de mise en bouteille ou de médaille. null si elle n'est pas visible.
+- age : hors du vin, le nombre d'années écrit (« 12 ans », « aged 12 years » donnent 12). Ne le déduis pas d'une mention comme VSOP ou XO.
+- degre : hors du vin, le titre d'alcool écrit, en % vol. (« 46 % vol » donne 46).
 - contenance_cl : uniquement si elle est écrite (75 cl donne 75, 1,5 L donne 150).
 - a_verifier : les champs remplis que tu as déduits au lieu de les lire, ou dont la lecture est incertaine.
 
@@ -129,10 +136,11 @@ function traduireCloudflare(statut, corps) {
   return new ErreurApi(502, ILLISIBLE);
 }
 
-function enFiche({ etiquette_visible, a_verifier, ...fiche }) {
+function enFiche({ etiquette_visible, a_verifier, ...lue }) {
   if (!etiquette_visible) {
     throw new ErreurApi(422, "Aucune étiquette lisible sur cette photo. Reprenez-la de plus près, sans reflet.");
   }
+  const fiche = garderChampsDuType(lue);
   return { fiche, a_verifier: a_verifier.filter((champ) => fiche[champ] !== null) };
 }
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { PRIX_MAX_CENTIMES } from '../public/shared/prix.js';
 import { COLONNES_MAX, LIGNES_MAX } from '../public/shared/rangement.js';
+import { garderChampsDuType, TYPES } from '../public/shared/types.js';
 
 export const COULEURS = ['rouge', 'blanc', 'rosé', 'effervescent', 'moelleux', 'fortifié'];
 
@@ -19,7 +20,8 @@ const anneeGarde = z
   .transform((v) => v ?? null);
 
 const Champs = z.object({
-  domaine: z.string('Le domaine est obligatoire').trim().min(1, 'Le domaine est obligatoire').max(200),
+  type: z.enum(Object.keys(TYPES), 'Type de bouteille inconnu').default('vin'),
+  domaine: z.string('Le nom est obligatoire').trim().min(1, 'Le nom est obligatoire').max(200),
   cuvee: texte(200),
   appellation: texte(200),
   region: texte(200),
@@ -31,6 +33,8 @@ const Champs = z.object({
     .refine((v) => v <= anneeMax(), 'Millésime dans le futur')
     .nullish()
     .transform((v) => v ?? null),
+  age: z.int("L'âge doit être un nombre entier").min(1, 'Âge invalide').max(150, 'Âge invalide').nullish().transform((v) => v ?? null),
+  degre: z.number('Degré invalide').min(0, 'Degré invalide').max(100, 'Degré invalide').nullish().transform((v) => v ?? null),
   contenance_cl: z.number('Contenance invalide').positive('Contenance invalide').max(3000).default(75),
   emplacement: texte(200),
   notes: texte(5000),
@@ -64,11 +68,13 @@ const sourcerPrix = (schema) =>
     if (!prix_date) signaler('prix_date', "Indiquez la date de l'estimation");
   });
 
-export const Fiche = sourcerPrix(ordonnerGarde(Champs));
+const verifier = (schema) => sourcerPrix(ordonnerGarde(schema)).transform(garderChampsDuType);
+
+export const Fiche = verifier(Champs);
 
 const nombre = z.int('Le nombre doit être entier').min(1, 'Au moins 1 bouteille').max(10000);
 
-export const NouvelleFiche = sourcerPrix(ordonnerGarde(Champs.extend({ quantite: nombre.default(1), date: date.optional() })));
+export const NouvelleFiche = verifier(Champs.extend({ quantite: nombre.default(1), date: date.optional() }));
 
 export const Mouvement = z.object({
   type: z.enum(['entree', 'sortie'], 'Type de mouvement inconnu'),

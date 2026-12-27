@@ -36,7 +36,7 @@ export function planZone({ zone, bouteilles, courante = null, libelle, surCase, 
         currentTarget.closest('.plan').dataset.focus = cle(position);
         occuper(currentTarget, erreur, () => surCase(position, occupant));
       },
-    }, b && h('span', { className: `bouchon ${b.couleur ?? ''}` }, b.millesime ? String(b.millesime) : '')));
+    }, b && h('span', { className: `bouchon ${b.couleur ?? b.type}` }, b.millesime ? String(b.millesime) : '')));
   }
 
   const entete = (scope, position, texte) => h('th', { scope }, surEntete

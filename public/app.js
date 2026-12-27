@@ -5,14 +5,15 @@ import { aujourdhui, formulaireFiche, lireFormulaire } from './formulaire.js';
 import { blocGarde, etiquetteGarde } from './garde-vue.js';
 import { preparerPhoto } from './photo.js';
 import { blocRangement, resumeRangement, sortirDeLaCave, vueZone, vueZones } from './rangement-vue.js';
-import { contenance, correspond, COULEURS, pluriel, resume, trouverIdentique } from './shared/bouteille.js';
+import { contenance, correspond, COULEURS, decrireAge, decrireDegre, pluriel, resume, trouverIdentique } from './shared/bouteille.js';
 import { conseiller, STATUTS } from './shared/garde.js';
 import { aUnPrix, decrireEstimation, decrireValeur, estAReviser, formaterPrix, valeurCave } from './shared/prix.js';
 import { nombreARanger } from './shared/rangement.js';
+import { estVin, TYPES } from './shared/types.js';
 
 const page = document.getElementById('page');
 const entete = document.getElementById('entete');
-const filtres = { recherche: '', couleur: '', stock: 'en-cave', garde: '', zone: '' };
+const filtres = { recherche: '', type: '', couleur: '', stock: 'en-cave', garde: '', zone: '' };
 let config;
 
 // Chaque affichage prend un numéro : une réponse lente n'écrase pas la page suivante.
@@ -76,6 +77,12 @@ async function vueCave() {
   const dansLaZone = (b) => !filtres.zone
     || (filtres.zone === 'a-ranger' ? nombreARanger(b) > 0 : b.places.some((p) => String(p.zone_id) === filtres.zone));
 
+  // Le filtre par type n'apparaît qu'avec une première bouteille autre que du vin.
+  const typesPresents = Object.keys(TYPES).filter((type) => bouteilles.some((b) => b.type === type));
+  const plusieursTypes = typesPresents.some((type) => type !== 'vin');
+  if (!plusieursTypes || !typesPresents.includes(filtres.type)) filtres.type = '';
+  if (!plusieursTypes && filtres.garde === 'sans_limite') filtres.garde = '';
+
   const liste = h('ul', { className: 'inventaire' });
   const total = h('h1');
   const valeur = h('p');
@@ -83,8 +90,12 @@ async function vueCave() {
   const erreur = h('p', { className: 'erreur', role: 'alert' });
 
   function remplir() {
+    // La couleur ne concerne que le vin : masquée, elle ne filtre plus.
+    choixCouleur.hidden = Boolean(filtres.type) && filtres.type !== 'vin';
+    if (choixCouleur.hidden) choixCouleur.value = filtres.couleur = '';
     const visibles = bouteilles.filter((b) =>
       (filtres.stock === 'toutes' || (filtres.stock === 'en-cave') === b.quantite > 0)
+      && (!filtres.type || b.type === filtres.type)
       && (!filtres.couleur || b.couleur === filtres.couleur)
       && (!filtres.garde || (b.quantite > 0 && conseiller(b).statut === filtres.garde))
       && dansLaZone(b)
@@ -93,7 +104,7 @@ async function vueCave() {
     const fin = (b) => conseiller(b).fenetre?.fin ?? 9999;
     if (filtres.garde) visibles.sort((a, b) => fin(a) - fin(b));
     total.textContent = pluriel(visibles.reduce((somme, b) => somme + b.quantite, 0), 'bouteille');
-    valeur.textContent = decrireValeur(valeurCave(visibles), Boolean(filtres.couleur || filtres.garde || filtres.zone || filtres.recherche.trim()));
+    valeur.textContent = decrireValeur(valeurCave(visibles), Boolean(filtres.type || filtres.couleur || filtres.garde || filtres.zone || filtres.recherche.trim()));
     valeur.hidden = !valeur.textContent;
     liste.replaceChildren(...visibles.map(ligne));
     liste.hidden = !visibles.length;
@@ -113,7 +124,7 @@ async function vueCave() {
     }, 'Sortir');
     return h('li', { className: b.quantite ? '' : 'epuise' },
       h('a', { href: `#/bouteille/${b.id}` },
-        h('span', { className: `teinte ${b.couleur ?? ''}` }),
+        h('span', { className: `teinte ${b.couleur ?? b.type}` }),
         b.photo && h('img', { className: 'vignette', src: urlPhoto(b), alt: '', loading: 'lazy' }),
         h('span', { className: 'texte' },
           h('strong', {}, b.domaine),
@@ -134,16 +145,19 @@ async function vueCave() {
     return liste;
   };
   const recherche = h('input', {
-    type: 'search', placeholder: 'Domaine, appellation, année, zone', 'aria-label': 'Rechercher', value: filtres.recherche,
+    type: 'search', placeholder: 'Nom, appellation, année, zone', 'aria-label': 'Rechercher', value: filtres.recherche,
     oninput: () => { filtres.recherche = recherche.value; remplir(); },
   });
+
+  const choixCouleur = choix('couleur', 'Couleur', [['', 'Toutes couleurs'], ...COULEURS.map((c) => [c, c[0].toUpperCase() + c.slice(1)])]);
 
   remplir();
   return [
     h('div', {}, total, valeur),
     h('div', { className: 'filtres' }, recherche,
-      choix('couleur', 'Couleur', [['', 'Toutes couleurs'], ...COULEURS.map((c) => [c, c[0].toUpperCase() + c.slice(1)])]),
-      choix('garde', 'Conseil de garde', [['', 'Tous conseils'], ...Object.entries(STATUTS)]),
+      plusieursTypes && choix('type', 'Type de bouteille', [['', 'Tous types'], ...typesPresents.map((type) => [type, TYPES[type].tous])]),
+      choixCouleur,
+      choix('garde', 'Conseil de garde', [['', 'Tous conseils'], ...Object.entries(STATUTS).filter(([statut]) => plusieursTypes || statut !== 'sans_limite')]),
       zones.length > 0 && choix('zone', 'Zone', [['', 'Toutes zones'], ...zones.map((z) => [String(z.id), z.nom]), ['a-ranger', 'À ranger']]),
       choix('stock', 'Stock', [['en-cave', 'En cave'], ['epuisees', 'Épuisées'], ['toutes', 'Toutes']])),
     erreur, liste, aucun,
@@ -255,7 +269,7 @@ async function vueAjout() {
     };
     formulaire.querySelector('.avis')?.remove();
     const avis = h('div', { className: 'avis' },
-      h('p', {}, `Ce vin a déjà une fiche, avec ${pluriel(identique.quantite, 'bouteille')} en cave.`),
+      h('p', {}, `Cette bouteille a déjà une fiche, avec ${pluriel(identique.quantite, 'bouteille')} en cave.`),
       h('div', { className: 'actions' },
         bouton(`Ajouter ${donnees.quantite} à cette fiche`, 'principal', async () => {
           const { quantite: nombre, date } = donnees;
@@ -280,8 +294,10 @@ async function vueFiche(id) {
   const [b, mouvements, zones, bouteilles] = await Promise.all([
     api.lire(id), api.mouvements(id), api.zones(), api.lister()]);
   const erreurPhoto = h('p', { className: 'erreur', role: 'alert' });
+  const vin = estVin(b);
   const infos = [
-    ['Cuvée', b.cuvee], ['Appellation', b.appellation], ['Millésime', b.millesime ?? 'Non millésimé'],
+    ['Type', !vin && TYPES[b.type].nom], [vin ? 'Cuvée' : 'Nom', b.cuvee], ['Appellation', b.appellation],
+    ['Âge', b.age && decrireAge(b.age)], ['Millésime', b.millesime ?? (vin && 'Non millésimé')], ['Degré', b.degre && decrireDegre(b.degre)],
     ['Couleur', b.couleur], ['Région', b.region], ['Pays', b.pays], ['Contenance', contenance(b.contenance_cl)],
     ['Autre emplacement', b.emplacement],
     ['Prix estimé', aUnPrix(b) ? `${decrireEstimation(b)}${estAReviser(b) ? ' (à revoir, plus de 12 mois)' : ''}` : 'À renseigner'],
@@ -319,7 +335,7 @@ async function vueFiche(id) {
   return [
     h('p', {}, h('a', { href: '#/' }, 'Retour à la cave')),
     h('div', { className: 'titre-fiche' },
-      h('span', { className: `teinte ${b.couleur ?? ''}` }),
+      h('span', { className: `teinte ${b.couleur ?? b.type}` }),
       h('div', {}, h('h1', {}, b.domaine), h('p', {}, `${pluriel(b.quantite, 'bouteille')} en cave`))),
     h('div', { className: 'avec-photo' },
       h('div', { className: 'bloc' },

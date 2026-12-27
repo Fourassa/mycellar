@@ -315,7 +315,7 @@ function dialogueLibre(zone, position, bouteilles) {
           await api.ranger(b.id, { zone_id: zone.id, ...position });
           fermer(`${b.domaine} rangé en ${nomCase(position)}`);
         }),
-      }, h('span', { className: `teinte ${b.couleur ?? ''}` }),
+      }, h('span', { className: `teinte ${b.couleur ?? b.type}` }),
       h('span', { className: 'texte' }, h('strong', {}, b.domaine),
         h('span', { className: 'discret' }, [b.cuvee, resume(b), `${nombreARanger(b)} à ranger`].filter(Boolean).join(', '))));
       return h('li', {}, bouton);

@@ -1,3 +1,6 @@
+import { decrireAge } from './bouteille.js';
+import { estSpiritueux, estVin } from './types.js';
+
 // Prix estimatif par bouteille et valeur de la cave.
 // Partagé par le navigateur et par Node : aucun appel réseau, aucune clé ici.
 //
@@ -119,10 +122,17 @@ export function decrireValeur(v, selection = false) {
 }
 
 /** Liens que l'utilisateur ouvre lui-même pour relever un prix. Le site ne lit pas ces pages. */
-export function liensRecherche({ domaine, cuvee, appellation, millesime } = {}) {
+export function liensRecherche({ type, domaine, cuvee, appellation, millesime, age } = {}) {
   const mots = [...new Set([domaine, cuvee, appellation].filter(Boolean))];
   if (mots.length === 0) return [];
-  const q = encodeURIComponent([...mots, millesime].filter(Boolean).join(' '));
+  const q = encodeURIComponent([...mots, age && decrireAge(age), millesime].filter(Boolean).join(' '));
+  if (estSpiritueux({ type })) {
+    return [
+      { nom: 'La Maison du Whisky', url: `https://www.whisky.fr/catalogsearch/result?q=${q}` },
+      type === 'rhum' && { nom: 'Rhum Attitude', url: `https://www.rhumattitude.com/?s=${q}` },
+    ].filter(Boolean);
+  }
+  if (!estVin({ type })) return [];
   return [
     { nom: 'iDealwine', url: `https://www.idealwine.com/fr/acheter-du-vin?q=${q}` },
     { nom: 'Vivino', url: `https://www.vivino.com/search/wines?q=${q}` },

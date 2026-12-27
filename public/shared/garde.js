@@ -1,7 +1,8 @@
 // Conseils de garde : estime une fenêtre de dégustation et classe les bouteilles.
-// Module sans dépendance, utilisable dans le navigateur comme dans Node.
+// Module utilisable dans le navigateur comme dans Node.
 
 import { APPELLATIONS, REGIONS, GENERIQUE, EFFERVESCENT_SANS_ANNEE } from './garde-durees.js';
+import { estSpiritueux, estVin } from './types.js';
 
 // Dans l'ordre d'affichage conseillé, du plus urgent au moins urgent.
 export const STATUTS = {
@@ -9,6 +10,7 @@ export const STATUTS = {
   a_boire: 'À boire maintenant',
   a_garder: 'À garder',
   depassee: 'Dépassée',
+  sans_limite: 'Sans limite de garde',
   inconnu: 'À compléter',
 };
 
@@ -98,6 +100,8 @@ function anneeAjout(creeLe) {
 
 // Fenêtre théorique en années civiles, avant toute correction manuelle.
 export function estimerFenetre(bouteille) {
+  // Les durées de référence ne valent que pour le vin.
+  if (!estVin(bouteille)) return { fenetre: null, raison: "Pas d'estimation pour ce type de bouteille. Si elle porte une date limite, notez l'année sur la fiche." };
   const millesime = annee(bouteille.millesime);
   const garde = dureeDeGarde(bouteille);
 
@@ -198,6 +202,12 @@ export function conseiller(bouteille, anneeCourante = new Date().getFullYear()) 
     return inconnu('Les dates saisies sont inversées : le début doit précéder la fin.');
   }
   const fenetre = corriger(estimee, debutSaisi, finSaisie);
+  if (!fenetre && estSpiritueux(bouteille)) {
+    return {
+      ...base, statut: 'sans_limite', libelle: STATUTS.sans_limite, fenetre: null,
+      explication: 'Fermée, elle peut attendre des années : un spiritueux ne vieillit plus une fois en bouteille.',
+    };
+  }
   if (!fenetre) return inconnu(raison);
   const statut = classer(fenetre, anneeCourante);
   return { ...base, statut, libelle: STATUTS[statut], fenetre, explication: expliquer(fenetre, statut, anneeCourante) };
