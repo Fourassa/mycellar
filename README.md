@@ -1,0 +1,151 @@
+# mycellar
+
+Site web pour gérer une cave à vin : on photographie une étiquette, la fiche se préremplit, et le site indique quelles bouteilles ouvrir en premier. Il s'installe sur son propre serveur avec Docker et s'utilise depuis un téléphone ou un ordinateur. L'interface est en français.
+
+## Ce que fait le site
+
+- **Ajout par photo.** La photo de l'étiquette préremplit la fiche (domaine, appellation, millésime, couleur…). Les champs incertains sont signalés, et rien n'est enregistré sans relecture. Sans service de lecture configuré, la fiche se remplit à la main.
+- **Entrées et sorties.** Chaque mouvement est daté, avec un motif facultatif. Le stock en découle.
+- **Conseils de garde.** Chaque bouteille est classée : à boire en priorité, à boire maintenant, à garder ou dépassée. L'estimation part de l'appellation, sinon de la région, sinon de la couleur, et peut être corrigée sur la fiche.
+- **Rangement.** La cave se découpe en zones, et chaque zone en cases (B3 = colonne B, ligne 3).
+- **Valeur de la cave.** Le total additionne les prix saisis, avec leur source et leur date. Un prix de plus de 12 mois est signalé comme à revoir.
+- **Une cave par personne.** Chaque compte ne voit que ses bouteilles. Les inscriptions sont fermées au départ.
+
+À savoir :
+
+- Les durées de garde sont des ordres de grandeur. Leurs sources sont citées dans [`garde-durees.js`](public/shared/garde-durees.js).
+- Le site ne va pas chercher les prix : il propose des liens de recherche, et c'est vous qui saisissez le montant.
+
+## Installation avec Docker
+
+Il faut [Docker](https://docs.docker.com/engine/install/) avec [Docker Compose](https://docs.docker.com/compose/install/), et Git.
+
+```sh
+git clone https://github.com/Fourassa/mycellar.git
+cd mycellar
+cp .env.example .env
+```
+
+Ouvrez `.env` et choisissez un `MOT_DE_PASSE` d'au moins 8 caractères, puis démarrez :
+
+```sh
+docker compose up -d --build
+```
+
+Le site répond sur `http://adresse-du-serveur:3000`. Entrez avec le mot de passe choisi : il ouvre la cave de l'administrateur.
+
+Si le site ne démarre pas, `docker compose logs mycellar` en donne la raison.
+
+## Réglages
+
+Les réglages se trouvent dans `.env`, que Git ignore. N'écrivez jamais de vraie valeur dans `.env.example`. Seul `MOT_DE_PASSE` est obligatoire.
+
+| Variable | Rôle |
+| --- | --- |
+| `MOT_DE_PASSE` | Mot de passe de l'administrateur. 8 caractères minimum, 12 pour l'accès par internet. |
+| `PORT_NAS` | Port du serveur où le site est joignable avec Docker. 3000 par défaut. |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Lecture des étiquettes par Cloudflare Workers AI. |
+| `ANTHROPIC_API_KEY` | Lecture des étiquettes par l'API Claude. Ignorée si Cloudflare est configuré. |
+| `MODELE_ETIQUETTE` | Autre modèle de lecture, à choisir chez le service configuré. |
+| `ADRESSE_SITE` | Adresse publique du site en `https`, nécessaire à la connexion avec Google. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Connexion avec Google. |
+| `SMTP_HOTE`, `SMTP_PORT`, `SMTP_UTILISATEUR`, `SMTP_MOT_DE_PASSE` | Connexion par code reçu par e-mail. Port 465 par défaut. |
+| `PORT`, `DOSSIER_DONNEES` | Port et dossier des données, seulement sans Docker. |
+
+Si une valeur contient `$` ou `#`, mettez-la entre apostrophes : `MOT_DE_PASSE='…'` ([syntaxe du fichier](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/#env-file-syntax)).
+
+Après une modification de `.env`, relancez `docker compose up -d`.
+
+### Lecture des étiquettes
+
+La photo est envoyée au service choisi :
+
+- **Cloudflare Workers AI** : [créer le jeton et trouver l'identifiant de compte](https://developers.cloudflare.com/workers-ai/get-started/rest-api/), [quota gratuit et tarifs](https://developers.cloudflare.com/workers-ai/platform/pricing/).
+- **API Claude**, payante : [obtenir une clé](https://platform.claude.com/docs/en/get-api-key).
+
+### Accès par internet
+
+Le container ouvre un second port, 3001, réservé à [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/). Il reste fermé si `MOT_DE_PASSE` a moins de 12 caractères.
+
+Reliez le container `cloudflared` au réseau Docker de mycellar, puis dirigez le tunnel vers `http://mycellar:3001`. Ne publiez pas ce port et ne dirigez pas le tunnel vers le port 3000 : le site ne distinguerait plus internet du réseau local.
+
+### Connexion avec Google
+
+1. Renseignez `ADRESSE_SITE`, par exemple `https://cave.exemple.fr`.
+2. Créez un identifiant OAuth de type « Application Web » ([documentation de Google](https://developers.google.com/identity/openid-connect/openid-connect)).
+3. Déclarez comme adresse de retour `https://cave.exemple.fr/api/google/retour`, avec votre propre adresse.
+4. Renseignez `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET`.
+5. Entrez sur le site par son adresse publique avec le mot de passe, puis reliez votre compte Google dans la page Compte. Le mot de passe ne fonctionne alors plus que sur le réseau local.
+
+### Ouvrir le site à d'autres personnes
+
+L'administrateur ouvre les inscriptions dans la page Compte, une fois la connexion avec Google ou par e-mail configurée. Il doit d'abord relire le texte sur les données personnelles et y mettre son adresse de contact.
+
+Chaque compte, sauf celui de l'administrateur, est limité à 500 fiches, 200 Mo de photos et 15 lectures d'étiquettes par jour. Les lectures de tous ces comptes sont aussi plafonnées à 100 par jour.
+
+## Sauvegarde et mise à jour
+
+La base SQLite et les photos sont dans le volume Docker `cave`. `docker compose down` le garde, `docker compose down -v` l'efface.
+
+### Sauvegarder
+
+Arrêtez le site pendant la copie, pour que la base et les photos correspondent ([méthode décrite par Docker](https://docs.docker.com/engine/storage/volumes/#back-up-restore-or-migrate-data-volumes)) :
+
+```sh
+mkdir -p backups
+docker compose stop
+docker run --rm --volumes-from "$(docker compose ps -aq mycellar)" -v "$PWD/backups:/backup" alpine \
+  tar czf "/backup/cave-$(date +%F).tar.gz" -C /data .
+docker compose start
+```
+
+Git ignore le dossier `backups/`. Gardez une copie sur un autre appareil, ainsi que de votre `.env`.
+
+### Restaurer
+
+Ces commandes remplacent tout le contenu actuel de la cave. Adaptez le nom du fichier :
+
+```sh
+docker compose stop
+docker run --rm --volumes-from "$(docker compose ps -aq mycellar)" -v "$PWD/backups:/backup" alpine \
+  sh -c 'tar tzf /backup/cave-2026-01-31.tar.gz >/dev/null && rm -rf /data/* && tar xzf /backup/cave-2026-01-31.tar.gz -C /data'
+docker compose start
+```
+
+### Mettre à jour
+
+Faites une sauvegarde, puis :
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+La base est adaptée automatiquement au démarrage.
+
+## Développement
+
+Il faut [Node.js](https://nodejs.org/) 22.13 ou plus récent. La base utilise le [module SQLite de Node](https://nodejs.org/api/sqlite.html), et les pages n'ont pas d'étape de compilation.
+
+```sh
+npm ci
+cp .env.example .env   # puis renseigner MOT_DE_PASSE
+npm run dev            # http://localhost:3000, redémarre à chaque modification
+npm test
+```
+
+Sans Docker, les données vont dans le dossier `data/`, que Git ignore.
+
+| Dossier | Contenu |
+| --- | --- |
+| `server/` | Serveur HTTP, API, comptes, base et lecture des étiquettes |
+| `server/migrations/` | Évolutions de la base, appliquées dans l'ordre des noms |
+| `public/` | Pages du site |
+| `public/shared/` | Règles communes au navigateur et au serveur : garde, prix, rangement |
+| `test/` | Tests |
+
+Tout changement visible, ou tout nouveau réglage, met à jour ce README dans la même pull request.
+
+## Licence
+
+[MIT](LICENSE)
