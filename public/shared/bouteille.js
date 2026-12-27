@@ -1,4 +1,5 @@
 import { decrirePlaces } from './rangement.js';
+import { estVin, TYPES } from './types.js';
 
 export const COULEURS = ['rouge', 'blanc', 'rosé', 'effervescent', 'moelleux', 'fortifié'];
 
@@ -8,21 +9,31 @@ const normaliser = (texte) =>
 /** Vrai si tous les mots cherchés se trouvent dans la fiche, sans tenir compte des accents. */
 export function correspond(bouteille, recherche) {
   const { domaine, cuvee, appellation, region, pays, couleur, millesime, emplacement } = bouteille;
+  const nature = estVin(bouteille) ? 'vin' : decrireNature(bouteille);
   const rangement = decrirePlaces({ places: bouteille.places ?? [] });
-  const contenu = normaliser([domaine, cuvee, appellation, region, pays, couleur, millesime, emplacement, rangement].join(' '));
+  const contenu = normaliser([nature, domaine, cuvee, appellation, region, pays, couleur, millesime, emplacement, rangement].join(' '));
   return normaliser(recherche).split(' ').every((mot) => contenu.includes(mot));
 }
 
 /** Retrouve une fiche identique, pour ajouter au stock au lieu de créer un doublon. */
 export function trouverIdentique(bouteilles, fiche) {
   const cle = (b) =>
-    [b.domaine, b.cuvee, b.appellation, b.couleur, b.millesime, b.contenance_cl].map(normaliser).join('|');
+    [b.type ?? 'vin', b.domaine, b.cuvee, b.appellation, b.couleur, b.millesime, b.age, b.degre, b.contenance_cl].map(normaliser).join('|');
   return bouteilles.find((b) => cle(b) === cle(fiche)) ?? null;
 }
 
 export const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
-export const resume = (b) => [b.appellation, b.millesime ?? 'non millésimé'].filter(Boolean).join(', ');
+export const decrireAge = (age) => `${age} an${age > 1 ? 's' : ''}`;
+export const decrireDegre = (degre) => `${degre.toLocaleString('fr-FR')} % vol.`;
+
+const decrireNature = (b) => [
+  TYPES[b.type].nom, b.age && decrireAge(b.age), b.millesime, b.degre && decrireDegre(b.degre),
+].filter(Boolean).join(', ');
+
+export const resume = (b) => (estVin(b)
+  ? [b.appellation, b.millesime ?? 'non millésimé'].filter(Boolean).join(', ')
+  : decrireNature(b));
 
 export const contenance = (cl) =>
   cl >= 100 ? `${(cl / 100).toLocaleString('fr-FR')} L` : `${cl.toLocaleString('fr-FR')} cl`;

@@ -4,8 +4,8 @@ import { choisirLecteur, creerLecteurClaude, creerLecteurCloudflare } from '../s
 import { demarrer, fausseApi, JPEG, messageClaude, messageCloudflare } from './outils.js';
 
 const LUE = {
-  etiquette_visible: true, domaine: 'Domaine Exemple', cuvee: null, appellation: 'Chablis', region: 'Bourgogne',
-  pays: 'France', couleur: 'blanc', millesime: 2020, contenance_cl: null, a_verifier: ['region', 'cuvee'],
+  etiquette_visible: true, type: 'vin', domaine: 'Domaine Exemple', cuvee: null, appellation: 'Chablis', region: 'Bourgogne',
+  pays: 'France', couleur: 'blanc', millesime: 2020, age: null, degre: null, contenance_cl: null, a_verifier: ['region', 'cuvee'],
 };
 const CLE = 'cle-de-test';
 
@@ -71,6 +71,18 @@ test("Cloudflare : une photo donne une fiche préremplie, avec les champs à vé
 
   contenu = `\`\`\`json\n${contenu}\n\`\`\``;
   assert.deepEqual((await appeler('POST', '/api/etiquettes', JPEG)).corps.fiche, fiche);
+});
+
+test("un whisky lu garde son âge et son degré, sans les champs du vin", async (t) => {
+  const lue = {
+    ...LUE, type: 'whisky', domaine: 'Distillerie Exemple', appellation: 'Islay', couleur: 'blanc', region: 'Islay', pays: 'Écosse',
+    millesime: null, age: 16, degre: 43, a_verifier: ['appellation', 'pays'],
+  };
+  const { appeler } = await preparer(t, parCloudflare, () => messageCloudflare(JSON.stringify(lue)));
+  const { corps } = await appeler('POST', '/api/etiquettes', JPEG);
+  assert.deepEqual([corps.fiche.type, corps.fiche.age, corps.fiche.degre], ['whisky', 16, 43]);
+  assert.deepEqual([corps.fiche.appellation, corps.fiche.couleur], [null, null]);
+  assert.deepEqual(corps.a_verifier, ['pays']);
 });
 
 test("Cloudflare : les échecs de lecture donnent un message clair, sans fuite de détail", async (t) => {

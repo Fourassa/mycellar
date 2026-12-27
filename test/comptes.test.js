@@ -206,10 +206,12 @@ test('la cave existante passe entière au compte administrateur', async (t) => {
   const copie = new DatabaseSync(path.join(dossier, 'cave-avant-comptes.sqlite'), { readOnly: true });
   for (const [table, lignes] of avant) assert.deepEqual(contenu(copie, table), lignes, table);
   copie.close();
+  // Ajoutés par 006-types.sql : une ancienne fiche est un vin.
+  const NOUVEAUX_CHAMPS = { type: 'vin', age: null, degre: null };
   const apres = new DatabaseSync(path.join(dossier, 'cave.sqlite'), { readOnly: true });
   for (const [table, lignes] of avant) {
     const gardees = lignes.filter((l) => l.id !== 7 && l.bouteille_id !== 7);
-    assert.deepEqual(contenu(apres, table).filter((l) => table !== 'bouteilles' || l.id !== 7), table === 'bouteilles' ? lignes.filter((l) => l.id !== 7) : gardees, table);
+    assert.deepEqual(contenu(apres, table).filter((l) => table !== 'bouteilles' || l.id !== 7), table === 'bouteilles' ? gardees.map((l) => ({ ...l, ...NOUVEAUX_CHAMPS })) : gardees, table);
   }
   apres.close();
   ouvrirBase(dossier).fermer();

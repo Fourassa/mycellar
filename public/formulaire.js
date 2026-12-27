@@ -1,5 +1,6 @@
 import { h, occuper } from './dom.js';
 import { COULEURS } from './shared/bouteille.js';
+import { aLeChamp, contenanceHabituelle, estSpiritueux, TYPES } from './shared/types.js';
 import { centimesEnSaisie, liensRecherche, preparerEstimation } from './shared/prix.js';
 
 export const aujourdhui = () => {
@@ -14,7 +15,7 @@ export const aujourdhui = () => {
 export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = false, libelle, enregistrer }) {
   const champ = (nom, titre, attributs = {}, large = false) => {
     const classes = [large && 'large', aVerifier.includes(nom) && 'a-verifier'].filter(Boolean).join(' ');
-    return h('label', { className: classes }, titre,
+    return h('label', { className: classes }, h('span', {}, titre),
       h('input', { name: nom, value: fiche[nom] ?? '', autocomplete: 'off', ...attributs }),
       h('small', {}, 'À vérifier'));
   };
@@ -23,6 +24,27 @@ export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = f
     h('option', { value: '' }, 'Non précisée'),
     COULEURS.map((c) => h('option', { value: c }, c[0].toUpperCase() + c.slice(1))));
   couleur.value = fiche.couleur ?? '';
+  const type = h('select', { name: 'type', onchange: () => adapterAuType() },
+    Object.entries(TYPES).map(([valeur, { nom }]) => h('option', { value: valeur }, nom)));
+  type.value = fiche.type ?? 'vin';
+
+  /** Montre les seuls champs utiles à ce type. Un champ masqué est désactivé, donc ignoré à l'enregistrement. */
+  function adapterAuType() {
+    for (const element of formulaire.elements) {
+      if (!element.name) continue;
+      element.disabled = !aLeChamp(type.value, element.name);
+      element.closest('label').hidden = element.disabled;
+    }
+    const { domaine, cuvee, garde_fin, contenance_cl } = formulaire.elements;
+    const titrer = (element, titre) => { element.closest('label').firstChild.textContent = titre; };
+    const vin = type.value === 'vin';
+    titrer(domaine, vin ? 'Domaine ou château' : estSpiritueux({ type: type.value }) ? 'Distillerie ou marque' : 'Producteur ou marque');
+    titrer(cuvee, vin ? 'Cuvée' : 'Nom de la bouteille');
+    titrer(garde_fin, vin ? "À boire jusqu'en" : 'Année limite');
+    garde_fin.placeholder = vin ? 'Estimation' : 'Aucune';
+    if (!fiche.contenance_cl && !contenanceSaisie) contenance_cl.value = contenanceHabituelle(type.value);
+  }
+  let contenanceSaisie = false;
 
   // Un nouveau prix est daté du jour ; un prix effacé emporte sa source et sa date.
   const suivrePrix = ({ target }) => {
@@ -50,6 +72,7 @@ export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = f
     },
   },
   h('div', { className: 'champs' },
+    h('label', { className: `large${aVerifier.includes('type') ? ' a-verifier' : ''}` }, 'Type de bouteille', type, h('small', {}, 'À vérifier')),
     champ('domaine', 'Domaine ou château', { required: true, maxLength: 200 }, true),
     champ('cuvee', 'Cuvée', { maxLength: 200 }),
     champ('appellation', 'Appellation', { maxLength: 200 }),
@@ -57,10 +80,12 @@ export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = f
       type: 'number', inputMode: 'numeric', min: 1800, max: new Date().getFullYear() + 1, placeholder: 'Aucun',
     }),
     h('label', { className: aVerifier.includes('couleur') ? 'a-verifier' : '' }, 'Couleur', couleur, h('small', {}, 'À vérifier')),
+    champ('age', 'Âge (ans)', { type: 'number', inputMode: 'numeric', min: 1, max: 150, placeholder: 'Non précisé' }),
+    champ('degre', 'Degré (% vol.)', { type: 'number', inputMode: 'decimal', min: 0, max: 100, step: 'any' }),
     champ('region', 'Région', { maxLength: 200 }),
     champ('pays', 'Pays', { maxLength: 100 }),
     champ('contenance_cl', 'Contenance (cl)', {
-      type: 'number', inputMode: 'decimal', min: 1, max: 3000, step: 'any', required: true, value: fiche.contenance_cl ?? 75,
+      type: 'number', inputMode: 'decimal', min: 1, max: 3000, step: 'any', required: true, oninput: () => { contenanceSaisie = true; },
     }),
     champ('garde_debut', 'À boire à partir de', { ...annee, placeholder: 'Estimation' }),
     champ('garde_fin', "À boire jusqu'en", { ...annee, placeholder: 'Estimation' }),
@@ -79,6 +104,7 @@ export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = f
   erreur,
   h('div', { className: 'actions' }, bouton));
   formulaire.addEventListener('input', majLiens);
+  adapterAuType();
   majLiens();
   return formulaire;
 }
@@ -87,7 +113,7 @@ export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = f
 export function lireFormulaire(formulaire) {
   const donnees = {};
   for (const element of formulaire.elements) {
-    if (!element.name) continue;
+    if (!element.name || element.disabled) continue;
     const valeur = element.value.trim();
     donnees[element.name] = valeur === '' ? null : element.type === 'number' ? Number(valeur) : valeur;
   }
