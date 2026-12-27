@@ -38,6 +38,12 @@ export const api = {
   supprimer: (id) => appeler('DELETE', `bouteilles/${id}`),
   mouvements: (id) => appeler('GET', `bouteilles/${id}/mouvements`),
   deplacer: (id, mouvement) => appeler('POST', `bouteilles/${id}/mouvements`, mouvement),
+  zones: () => appeler('GET', 'zones'),
+  creerZone: (zone) => appeler('POST', 'zones', zone),
+  modifierZone: (id, zone) => appeler('PUT', `zones/${id}`, zone),
+  supprimerZone: (id) => appeler('DELETE', `zones/${id}`),
+  ranger: (id, place) => appeler('POST', `bouteilles/${id}/places`, place),
+  retirerDeLaCase: (id, place) => appeler('DELETE', `bouteilles/${id}/places/${place}`),
   envoyerPhoto: (id, photo) => appeler('PUT', `bouteilles/${id}/photo`, photo),
 };
 

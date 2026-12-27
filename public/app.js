@@ -3,13 +3,15 @@ import { annoncer, h, occuper } from './dom.js';
 import { aujourdhui, formulaireFiche, lireFormulaire } from './formulaire.js';
 import { blocGarde, etiquetteGarde } from './garde-vue.js';
 import { preparerPhoto } from './photo.js';
+import { blocRangement, resumeRangement, sortirDeLaCave, vueZone, vueZones } from './rangement-vue.js';
 import { contenance, correspond, COULEURS, pluriel, resume, trouverIdentique } from './shared/bouteille.js';
 import { conseiller, STATUTS } from './shared/garde.js';
 import { aUnPrix, decrireEstimation, decrireValeur, estAReviser, formaterPrix, valeurCave } from './shared/prix.js';
+import { nombreARanger } from './shared/rangement.js';
 
 const page = document.getElementById('page');
 const entete = document.getElementById('entete');
-const filtres = { recherche: '', couleur: '', stock: 'en-cave', garde: '' };
+const filtres = { recherche: '', couleur: '', stock: 'en-cave', garde: '', zone: '' };
 let config;
 
 // Chaque affichage prend un numéro : une réponse lente n'écrase pas la page suivante.
@@ -19,6 +21,8 @@ const vues = [
   [/^#\/ajouter$/, vueAjout],
   [/^#\/bouteille\/(\d+)$/, vueFiche],
   [/^#\/bouteille\/(\d+)\/modifier$/, vueModification],
+  [/^#\/zones$/, vueZones],
+  [/^#\/zone\/(\d+)$/, vueZone],
 ];
 
 async function afficher() {
@@ -67,7 +71,7 @@ function vueConnexion() {
 }
 
 async function vueCave() {
-  const bouteilles = await api.lister();
+  const [bouteilles, zones] = await Promise.all([api.lister(), api.zones()]);
   if (!bouteilles.length) {
     return [h('div', { className: 'vide' },
       h('h1', {}, 'Votre cave est vide'),
@@ -75,6 +79,12 @@ async function vueCave() {
       h('a', { className: 'bouton principal', href: '#/ajouter' }, 'Ajouter une bouteille'),
       boutonDeconnexion())];
   }
+
+  // Une zone supprimée entre-temps ne doit pas laisser un filtre invisible.
+  if (filtres.zone !== 'a-ranger' && !zones.some((z) => String(z.id) === filtres.zone)) filtres.zone = '';
+  if (!zones.length) filtres.zone = '';
+  const dansLaZone = (b) => !filtres.zone
+    || (filtres.zone === 'a-ranger' ? nombreARanger(b) > 0 : b.places.some((p) => String(p.zone_id) === filtres.zone));
 
   const liste = h('ul', { className: 'inventaire' });
   const total = h('h1');
@@ -87,12 +97,13 @@ async function vueCave() {
       (filtres.stock === 'toutes' || (filtres.stock === 'en-cave') === b.quantite > 0)
       && (!filtres.couleur || b.couleur === filtres.couleur)
       && (!filtres.garde || (b.quantite > 0 && conseiller(b).statut === filtres.garde))
+      && dansLaZone(b)
       && correspond(b, filtres.recherche));
     // Un conseil choisi trie par urgence : ce qui se referme le plus tôt d'abord.
     const fin = (b) => conseiller(b).fenetre?.fin ?? 9999;
     if (filtres.garde) visibles.sort((a, b) => fin(a) - fin(b));
     total.textContent = pluriel(visibles.reduce((somme, b) => somme + b.quantite, 0), 'bouteille');
-    valeur.textContent = decrireValeur(valeurCave(visibles), Boolean(filtres.couleur || filtres.garde || filtres.recherche.trim()));
+    valeur.textContent = decrireValeur(valeurCave(visibles), Boolean(filtres.couleur || filtres.garde || filtres.zone || filtres.recherche.trim()));
     valeur.hidden = !valeur.textContent;
     liste.replaceChildren(...visibles.map(ligne));
     liste.hidden = !visibles.length;
@@ -103,7 +114,9 @@ async function vueCave() {
     const sortir = h('button', {
       'aria-label': `Sortir une bouteille de ${b.domaine}`,
       onclick: () => occuper(sortir, erreur, async () => {
-        Object.assign(b, await api.deplacer(b.id, { type: 'sortie', nombre: 1, date: aujourdhui() }));
+        const apres = await sortirDeLaCave(b, { nombre: 1, date: aujourdhui() });
+        if (!apres) return;
+        Object.assign(b, apres);
         annoncer(`1 bouteille de ${b.domaine} sortie, reste ${b.quantite}`);
         remplir();
       }),
@@ -116,6 +129,7 @@ async function vueCave() {
           h('strong', {}, b.domaine),
           b.cuvee && h('span', {}, b.cuvee),
           h('span', { className: 'discret' }, resume(b)),
+          resumeRangement(b) && h('span', { className: 'ou' }, resumeRangement(b)),
           b.emplacement && h('span', { className: 'discret' }, b.emplacement),
           aUnPrix(b) && h('span', { className: 'discret' }, decrireEstimation(b)),
           b.quantite > 0 && etiquetteGarde(b))),
@@ -130,7 +144,7 @@ async function vueCave() {
     return liste;
   };
   const recherche = h('input', {
-    type: 'search', placeholder: 'Domaine, appellation, année', 'aria-label': 'Rechercher', value: filtres.recherche,
+    type: 'search', placeholder: 'Domaine, appellation, année, zone', 'aria-label': 'Rechercher', value: filtres.recherche,
     oninput: () => { filtres.recherche = recherche.value; remplir(); },
   });
 
@@ -140,6 +154,7 @@ async function vueCave() {
     h('div', { className: 'filtres' }, recherche,
       choix('couleur', 'Couleur', [['', 'Toutes couleurs'], ...COULEURS.map((c) => [c, c[0].toUpperCase() + c.slice(1)])]),
       choix('garde', 'Conseil de garde', [['', 'Tous conseils'], ...Object.entries(STATUTS)]),
+      zones.length > 0 && choix('zone', 'Zone', [['', 'Toutes zones'], ...zones.map((z) => [String(z.id), z.nom]), ['a-ranger', 'À ranger']]),
       choix('stock', 'Stock', [['en-cave', 'En cave'], ['epuisees', 'Épuisées'], ['toutes', 'Toutes']])),
     erreur, liste, aucun,
     h('div', { className: 'actions' }, boutonDeconnexion()),
@@ -287,12 +302,13 @@ async function vueAjout() {
 }
 
 async function vueFiche(id) {
-  const [b, mouvements] = await Promise.all([api.lire(id), api.mouvements(id)]);
+  const [b, mouvements, zones, bouteilles] = await Promise.all([
+    api.lire(id), api.mouvements(id), api.zones(), api.lister()]);
   const erreurPhoto = h('p', { className: 'erreur', role: 'alert' });
   const infos = [
     ['Cuvée', b.cuvee], ['Appellation', b.appellation], ['Millésime', b.millesime ?? 'Non millésimé'],
     ['Couleur', b.couleur], ['Région', b.region], ['Pays', b.pays], ['Contenance', contenance(b.contenance_cl)],
-    ['Emplacement', b.emplacement],
+    ['Autre emplacement', b.emplacement],
     ['Prix estimé', aUnPrix(b) ? `${decrireEstimation(b)}${estAReviser(b) ? ' (à revoir, plus de 12 mois)' : ''}` : 'À renseigner'],
     ['Valeur en cave', aUnPrix(b) && b.quantite > 1 && formaterPrix(b.quantite * b.prix_centimes)],
     ['Notes', b.notes],
@@ -338,6 +354,7 @@ async function vueFiche(id) {
       h('div', { className: 'bloc' },
         h('dl', {}, infos.flatMap(([nom, valeur]) => [h('dt', {}, nom), h('dd', {}, String(valeur))])),
         h('div', { className: 'actions' }, h('a', { className: 'bouton', href: `#/bouteille/${b.id}/modifier` }, 'Modifier la fiche')))),
+    blocRangement(b, zones, bouteilles),
     blocGarde(b),
     h('section', { className: 'bloc' },
       h('h2', {}, 'Entrées et sorties'),
@@ -347,7 +364,7 @@ async function vueFiche(id) {
         h('b', {}, `${m.type === 'entree' ? '+' : '−'}${m.nombre}`),
         h('span', {}, m.motif ?? (m.type === 'entree' ? 'Entrée' : 'Sortie')))))),
     suppression,
-  ];
+  ].filter(Boolean);
 }
 
 function formulaireMouvement(b) {
@@ -356,7 +373,9 @@ function formulaireMouvement(b) {
     evenement.preventDefault();
     if (!formulaire.reportValidity()) return;
     occuper(evenement.currentTarget, erreur, async () => {
-      await api.deplacer(b.id, { type, ...lireFormulaire(formulaire) });
+      const mouvement = lireFormulaire(formulaire);
+      const apres = type === 'sortie' ? await sortirDeLaCave(b, mouvement) : await api.deplacer(b.id, { type, ...mouvement });
+      if (!apres) return;
       annoncer(type === 'entree' ? 'Entrée enregistrée' : 'Sortie enregistrée');
       await afficher();
     });

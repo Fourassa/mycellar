@@ -64,7 +64,7 @@ export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = f
     }),
     champ('garde_debut', 'À boire à partir de', { ...annee, placeholder: 'Estimation' }),
     champ('garde_fin', "À boire jusqu'en", { ...annee, placeholder: 'Estimation' }),
-    champ('emplacement', 'Emplacement', { maxLength: 200, placeholder: 'Casier, étagère' }),
+    champ('emplacement', 'Autre emplacement', { maxLength: 200, placeholder: 'Hors zones de la cave' }),
     premiereEntree && champ('quantite', 'Nombre de bouteilles', {
       type: 'number', inputMode: 'numeric', min: 1, max: 10000, required: true, value: 1,
     }),
