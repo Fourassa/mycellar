@@ -49,8 +49,8 @@ export async function demarrer(t, { lireEtiquette = null } = {}) {
   return { appeler, connecter, dossier, url };
 }
 
-/** Imite POST /v1/messages : le SDK Claude réel l'appelle, sans réseau ni clé. */
-export async function fausseApiClaude(t, repondre) {
+/** Imite l'API d'un service de lecture : le vrai code l'appelle, sans réseau ni clé. */
+export async function fausseApi(t, repondre) {
   const recues = [];
   const serveur = http.createServer(async (req, res) => {
     const morceaux = [];
@@ -74,4 +74,8 @@ export const messageClaude = (contenu, stop_reason = 'end_turn') => ({
     content: contenu === null ? [] : [{ type: 'text', text: JSON.stringify(contenu) }],
     usage: { input_tokens: 1, output_tokens: 1 },
   },
+});
+
+export const messageCloudflare = (contenu, finish_reason = 'stop') => ({
+  corps: { choices: [{ index: 0, message: { role: 'assistant', content: contenu }, finish_reason }] },
 });
