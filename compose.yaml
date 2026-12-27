@@ -7,7 +7,7 @@ services:
       PORT: 3000
       DOSSIER_DONNEES: /data
     ports:
-      - "3000:3000"
+      - "${PORT_NAS:-3000}:3000"
     volumes:
       - cave:/data
 
