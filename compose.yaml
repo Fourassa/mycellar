@@ -5,6 +5,8 @@ services:
     env_file: .env
     environment:
       PORT: 3000
+      # Réservé à Cloudflare Tunnel : ne pas l'ajouter à « ports ».
+      PORT_TUNNEL: 3001
       DOSSIER_DONNEES: /data
     ports:
       - "${PORT_NAS:-3000}:3000"
