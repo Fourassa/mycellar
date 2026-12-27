@@ -1,0 +1,25 @@
+export const COULEURS = ['rouge', 'blanc', 'rosé', 'effervescent', 'moelleux', 'fortifié'];
+
+const normaliser = (texte) =>
+  String(texte ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Vrai si tous les mots cherchés se trouvent dans la fiche, sans tenir compte des accents. */
+export function correspond(bouteille, recherche) {
+  const { domaine, cuvee, appellation, region, pays, couleur, millesime, emplacement } = bouteille;
+  const contenu = normaliser([domaine, cuvee, appellation, region, pays, couleur, millesime, emplacement].join(' '));
+  return normaliser(recherche).split(' ').every((mot) => contenu.includes(mot));
+}
+
+/** Retrouve une fiche identique, pour ajouter au stock au lieu de créer un doublon. */
+export function trouverIdentique(bouteilles, fiche) {
+  const cle = (b) =>
+    [b.domaine, b.cuvee, b.appellation, b.couleur, b.millesime, b.contenance_cl].map(normaliser).join('|');
+  return bouteilles.find((b) => cle(b) === cle(fiche)) ?? null;
+}
+
+export const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+
+export const resume = (b) => [b.appellation, b.millesime ?? 'non millésimé'].filter(Boolean).join(', ');
+
+export const contenance = (cl) =>
+  cl >= 100 ? `${(cl / 100).toLocaleString('fr-FR')} L` : `${cl.toLocaleString('fr-FR')} cl`;
