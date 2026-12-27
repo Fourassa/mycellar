@@ -6,7 +6,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY server ./server
 COPY public ./public
-RUN mkdir /data && chown node:node /data
+# Les droits copiés depuis l'hôte peuvent être trop stricts pour l'utilisateur node.
+RUN chmod -R a+rX package.json server public && mkdir /data && chown node:node /data
 USER node
 VOLUME /data
 EXPOSE 3000
