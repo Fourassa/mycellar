@@ -159,8 +159,7 @@ export function ouvrirBase(dossier) {
       db.prepare('DELETE FROM zones WHERE id = ? AND compte_id = ?').run(id, compte.id);
     }
 
-    function ranger(id, { zone_id, ligne, colonne }) {
-      const { quantite, places } = lire(id);
+    function verifierCaseLibre(zone_id, ligne, colonne) {
       const zone = lireZone(zone_id);
       const nom = nomCase({ ligne, colonne });
       if (ligne > zone.lignes || colonne > zone.colonnes) throw new ErreurApi(400, `La case ${nom} n'existe pas dans « ${zone.nom} »`);
@@ -168,6 +167,11 @@ export function ouvrirBase(dossier) {
         .prepare('SELECT b.domaine FROM places p JOIN bouteilles b ON b.id = p.bouteille_id WHERE p.zone_id = ? AND p.ligne = ? AND p.colonne = ?')
         .get(zone_id, ligne, colonne);
       if (occupant) throw new ErreurApi(409, `La case ${nom} est déjà occupée par ${occupant.domaine}`);
+    }
+
+    function ranger(id, { zone_id, ligne, colonne }) {
+      const { quantite, places } = lire(id);
+      verifierCaseLibre(zone_id, ligne, colonne);
       if (places.length >= quantite) throw new ErreurApi(409, 'Toutes les bouteilles de cette fiche sont déjà rangées');
       db.prepare('INSERT INTO places (zone_id, ligne, colonne, bouteille_id) VALUES (?, ?, ?, ?)').run(zone_id, ligne, colonne, id);
       return lire(id);
@@ -178,6 +182,29 @@ export function ouvrirBase(dossier) {
       const { changes } = db.prepare('DELETE FROM places WHERE id = ? AND bouteille_id = ?').run(place, id);
       if (!changes) throw new ErreurApi(404, "Cette bouteille n'est plus dans cette case");
       return lire(id);
+    }
+
+    /**
+     * Change plusieurs bouteilles de case d'un coup, ou aucune si une seule case pose problème.
+     * Deux bouteilles qui prennent chacune la case de l'autre sont échangées.
+     */
+    function changerDeCase(deplacements) {
+      const ids = new Set(deplacements.map((d) => d.place));
+      if (ids.size < deplacements.length) throw new ErreurApi(400, 'La même bouteille est déplacée deux fois');
+      const lignes = deplacements.map(({ place }) => {
+        const trouvee = db
+          .prepare('SELECT p.id, p.bouteille_id FROM places p JOIN zones z ON z.id = p.zone_id WHERE p.id = ? AND z.compte_id = ?')
+          .get(place, compte.id);
+        if (!trouvee) throw new ErreurApi(409, 'Le rangement a changé entre-temps. Rechargez la page.');
+        return trouvee;
+      });
+      // Toutes les cases de départ sont libérées avant de remplir celles d'arrivée.
+      for (const { id } of lignes) db.prepare('DELETE FROM places WHERE id = ?').run(id);
+      deplacements.forEach(({ zone_id, ligne, colonne }, i) => {
+        verifierCaseLibre(zone_id, ligne, colonne);
+        db.prepare('INSERT INTO places (id, zone_id, ligne, colonne, bouteille_id) VALUES (?, ?, ?, ?, ?)')
+          .run(lignes[i].id, zone_id, ligne, colonne, lignes[i].bouteille_id);
+      });
     }
 
     function enregistrerPhoto(id, octets, extension) {
@@ -212,6 +239,7 @@ export function ouvrirBase(dossier) {
       supprimerZone,
       ranger,
       retirerDeLaCase,
+      changerDeCase: (deplacements) => transaction(db, () => changerDeCase(deplacements)),
       listerMouvements: (id) => {
         lire(id);
         return db

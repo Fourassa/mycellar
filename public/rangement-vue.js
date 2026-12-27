@@ -1,77 +1,15 @@
 import { api } from './api.js';
+import { modeDeplacement } from './deplacement-vue.js';
 import { annoncer, h, occuper } from './dom.js';
 import { aujourdhui, lireFormulaire } from './formulaire.js';
+import { alerte, marquerPerdues, nomVin, planZone, remplacer } from './plan-zone.js';
 import { correspond, pluriel, resume } from './shared/bouteille.js';
 import {
-  casesALiberer, COLONNES_MAX, decrirePlaces, lettreColonne, LIGNES_MAX, lireCase, nombreARanger, nomCase,
+  casesALiberer, COLONNES_MAX, decrirePlaces, horsTaille, LIGNES_MAX, nombreARanger, nomCase,
 } from './shared/rangement.js';
 
 // La dernière zone utilisée est proposée d'office pour la bouteille suivante.
 let derniereZone = null;
-
-const alerte = () => h('p', { className: 'erreur', role: 'alert' });
-const nomVin = (b) => [b.domaine, b.cuvee, b.millesime].filter(Boolean).join(' ');
-const cle = ({ colonne, ligne }) => `${colonne}-${ligne}`;
-
-/**
- * Plan d'une zone : une grille de cases cliquables et la saisie de la colonne et de la ligne.
- * `surCase({ colonne, ligne }, occupant)` reçoit la case choisie, quel que soit le moyen.
- */
-function planZone({ zone, bouteilles, courante = null, libelle, surCase }) {
-  const occupants = new Map();
-  for (const bouteille of bouteilles) {
-    for (const place of bouteille.places) if (place.zone_id === zone.id) occupants.set(cle(place), { bouteille, place });
-  }
-  const numeros = (n) => Array.from({ length: n }, (_, i) => i + 1);
-
-  function dessinerCase(position) {
-    const occupant = occupants.get(cle(position));
-    const b = occupant?.bouteille;
-    const texte = `${nomCase(position)}, ${b ? nomVin(b) : 'libre'}`;
-    return h('td', {}, h('button', {
-      type: 'button',
-      className: `case${b && b.id === courante ? ' courante' : ''}`,
-      title: texte, 'aria-label': texte, 'data-case': cle(position),
-      onclick: ({ currentTarget }) => {
-        // Désactivé pendant l'action, le bouton perd le focus : remplacer() le rend à la même case.
-        currentTarget.closest('.plan').dataset.focus = cle(position);
-        occuper(currentTarget, erreur, () => surCase(position, occupant));
-      },
-    }, b && h('span', { className: `bouchon ${b.couleur ?? ''}` }, b.millesime ? String(b.millesime) : '')));
-  }
-
-  const erreur = alerte();
-  const colonne = h('input', { name: 'colonne', maxLength: 1, required: true, autocomplete: 'off', autocapitalize: 'characters', placeholder: 'B' });
-  const ligne = h('input', { name: 'ligne', type: 'number', inputMode: 'numeric', min: 1, max: zone.lignes, required: true, placeholder: '3' });
-  const bouton = h('button', {}, libelle);
-  return h('div', { className: 'bloc' },
-    h('div', { className: 'plan', tabIndex: -1 },
-      h('table', {},
-        h('caption', {}, `Plan de ${zone.nom}`),
-        h('thead', {}, h('tr', {}, h('td'), numeros(zone.colonnes).map((c) => h('th', { scope: 'col' }, lettreColonne(c))))),
-        h('tbody', {}, numeros(zone.lignes).map((l) => h('tr', {},
-          h('th', { scope: 'row' }, String(l)),
-          numeros(zone.colonnes).map((c) => dessinerCase({ colonne: c, ligne: l }))))))),
-    h('form', {
-      className: 'saisie-case', noValidate: true,
-      onsubmit: (evenement) => {
-        evenement.preventDefault();
-        occuper(bouton, erreur, async () => {
-          const position = lireCase(zone, colonne.value, ligne.value);
-          await surCase(position, occupants.get(cle(position)));
-        });
-      },
-    }, h('label', {}, 'Colonne (lettre)', colonne), h('label', {}, 'Ligne (nombre)', ligne), bouton),
-    erreur);
-}
-
-/** Remplace un plan sans perdre le défilement ni la case sélectionnée au clavier. */
-function remplacer(conteneur, ...contenu) {
-  const { scrollLeft = 0, scrollTop = 0, dataset } = conteneur.querySelector('.plan') ?? {};
-  conteneur.replaceChildren(...contenu);
-  conteneur.querySelector('.plan')?.scrollTo(scrollLeft, scrollTop);
-  if (dataset?.focus) conteneur.querySelector(`[data-case="${dataset.focus}"]`)?.focus({ preventScroll: true });
-}
 
 /** Ouvre une boîte de dialogue ; elle rend la valeur passée à `fermer`, ou null si on la quitte. */
 function dialoguer(titre, construire) {
@@ -234,15 +172,85 @@ export async function vueZone(id) {
   const titre = h('h1');
   const compte = h('p');
   const plan = h('div');
-  const reglages = h('div', { className: 'bloc' });
+  const reglages = h('section', { className: 'bloc reglages', hidden: true });
+  const consultation = h('div', { className: 'bloc' });
+  const deplacement = h('div', { className: 'zone-deplacement' });
+  const boutonDeplacer = h('button', { onclick: () => deplacer() }, 'Déplacer des bouteilles');
+  const boutonReglages = h('button', { 'aria-expanded': 'false', onclick: () => montrerReglages(reglages.hidden) }, 'Agrandir ou réduire');
+  let zone;
+  let zones;
+  let bouteilles;
+  // Taille voulue, gardée pendant qu'on déplace les bouteilles qui en empêchent la réduction.
+  let brouillon = null;
+
+  function montrerReglages(visible) {
+    if (!visible) brouillon = null;
+    reglages.hidden = !visible;
+    boutonReglages.setAttribute('aria-expanded', String(visible));
+    remplirReglages();
+  }
+
+  function remplirReglages() {
+    marquerPerdues(plan, null);
+    if (reglages.hidden) return reglages.replaceChildren();
+    const obstacle = h('div', { className: 'avis', role: 'status', hidden: true });
+    const formulaire = formulaireZone({
+      zone: { ...zone, ...brouillon }, libelle: 'Enregistrer',
+      enregistrer: async (donnees) => {
+        await api.modifierZone(zone.id, donnees);
+        annoncer('Zone enregistrée');
+        montrerReglages(false);
+        await actualiser();
+      },
+    });
+    function verifier() {
+      const donnees = lireFormulaire(formulaire);
+      const complete = donnees.colonnes >= 1 && donnees.lignes >= 1;
+      const genantes = complete ? bouteilles.flatMap((b) =>
+        horsTaille(b.places.filter((p) => p.zone_id === zone.id), donnees).map((place) => ({ place, b }))) : [];
+      marquerPerdues(plan, complete ? donnees : null);
+      formulaire.querySelector('.principal').disabled = genantes.length > 0;
+      obstacle.hidden = !genantes.length;
+      obstacle.replaceChildren(
+        h('p', {}, `Réduction impossible pour l'instant : ${pluriel(genantes.length, 'bouteille')} à déplacer d'abord.`),
+        h('ul', {}, genantes.map(({ place, b }) => h('li', {}, h('strong', {}, nomCase(place)), ` ${nomVin(b)}`))),
+        h('div', { className: 'actions' }, h('button', {
+          type: 'button',
+          onclick: () => {
+            brouillon = donnees;
+            deplacer(genantes.map(({ place }) => place.id));
+          },
+        }, 'Déplacer ces bouteilles')));
+    }
+    formulaire.addEventListener('input', verifier);
+    reglages.replaceChildren(
+      h('h2', {}, 'Taille et nom de la zone'),
+      h('p', { className: 'discret' }, 'Les cases sont ajoutées ou enlevées à droite et en bas. Aucune bouteille rangée ne change de place.'),
+      formulaire, obstacle, boutonSuppression(zone));
+    verifier();
+  }
+
+  function deplacer(choisies = []) {
+    consultation.hidden = true;
+    deplacement.replaceChildren(...modeDeplacement({
+      zones, bouteilles, zone, choisies, taille: brouillon,
+      terminer: async () => {
+        await actualiser();
+        deplacement.replaceChildren();
+        consultation.hidden = false;
+      },
+    }));
+    deplacement.scrollIntoView({ block: 'start' });
+  }
 
   async function actualiser() {
-    const [zones, bouteilles] = await Promise.all([api.zones(), api.lister()]);
-    const zone = zones.find((z) => z.id === Number(id));
+    [zones, bouteilles] = await Promise.all([api.zones(), api.lister()]);
+    zone = zones.find((z) => z.id === Number(id));
     if (!zone) throw new Error("Cette zone n'existe pas");
     derniereZone = zone.id;
     titre.textContent = zone.nom;
     compte.textContent = occupation(zone);
+    boutonDeplacer.disabled = !zone.occupees;
     remplacer(plan, planZone({
       zone, bouteilles, libelle: 'Ouvrir la case',
       surCase: async (position, occupant) => {
@@ -252,25 +260,19 @@ export async function vueZone(id) {
         await actualiser();
       },
     }));
-    reglages.replaceChildren(
-      formulaireZone({
-        zone, libelle: 'Enregistrer',
-        enregistrer: async (donnees) => {
-          await api.modifierZone(zone.id, donnees);
-          annoncer('Zone enregistrée');
-          await actualiser();
-        },
-      }),
-      boutonSuppression(zone));
+    remplirReglages();
   }
 
   await actualiser();
+  consultation.append(
+    h('div', { className: 'actions' }, boutonDeplacer, boutonReglages),
+    reglages,
+    h('p', { className: 'discret' }, 'Touchez une case libre pour y ranger une bouteille, ou une case occupée pour voir ce qu’elle contient.'),
+    plan);
   return [
     h('p', {}, h('a', { href: '#/zones' }, 'Toutes les zones')),
     h('div', {}, titre, compte),
-    h('p', { className: 'discret' }, 'Touchez une case libre pour y ranger une bouteille, ou une case occupée pour voir ce qu’elle contient.'),
-    plan,
-    h('details', {}, h('summary', {}, 'Modifier ou supprimer la zone'), reglages),
+    consultation, deplacement,
   ];
 }
 

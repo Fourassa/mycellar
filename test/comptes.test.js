@@ -57,7 +57,16 @@ test('aucune route ne donne accès à la cave d’un autre, pas même à l’adm
     const { corps: forcee } = await intrus.appeler('PUT', `/api/bouteilles/${sien.id}`, { ...VIN, compte_id: alice.id });
     assert.equal('compte_id' in forcee, false);
     // Un même nom de zone reste possible chez chacun.
-    assert.equal((await intrus.appeler('POST', '/api/zones', ZONE)).statut, 200);
+    const { statut: creee, corps: saZone } = await intrus.appeler('POST', '/api/zones', ZONE);
+    assert.equal(creee, 200);
+    // Un déplacement ne prend pas la bouteille d'un autre et ne pose rien chez lui.
+    const { corps: range } = await intrus.appeler('POST', `/api/bouteilles/${sien.id}/places`, { zone_id: saZone.id, colonne: 1, ligne: 1 });
+    for (const [attendu, place, zone_id] of [[409, vin.places[0].id, saZone.id], [404, range.places[0].id, zone.id]]) {
+      const { statut, corps } = await intrus.appeler('POST', '/api/places/deplacer', { deplacements: [{ place, zone_id, colonne: 2, ligne: 2 }] });
+      assert.equal(statut, attendu);
+      assert.doesNotMatch(JSON.stringify(corps), /Château Test|Cave du fond/);
+    }
+    assert.deepEqual((await intrus.appeler('GET', `/api/bouteilles/${sien.id}`)).corps.places, range.places);
   }
   assert.equal(await etat(), avant);
   assert.deepEqual((await alice.appeler('GET', `${fiche}/photo`)).corps, JPEG);

@@ -7,7 +7,7 @@ import { LIMITES } from './base.js';
 import { DUREE_SESSION, LECTURES_PAR_JOUR } from './comptes.js';
 import { DUREE_INSCRIPTION, DUREE_OAUTH } from './connexion.js';
 import { ErreurApi } from './erreurs.js';
-import { Code, Courriel, Fiche, Mouvement, NouvelleFiche, Place, Reglages, Zone } from './fiche.js';
+import { Code, Courriel, Deplacements, Fiche, Mouvement, NouvelleFiche, Place, Reglages, Zone } from './fiche.js';
 import { reconnaitre, TAILLE_MAX, typeDuFichier } from './image.js';
 import { INFORMATIONS_PROPOSEES } from './informations.js';
 
@@ -171,6 +171,7 @@ export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel =
     }],
     ['POST', /^\/api\/bouteilles\/(\d+)\/places$/, async ({ req, cave, id }) => cave.ranger(id, Place.parse(await corpsJson(req)))],
     ['DELETE', /^\/api\/bouteilles\/(\d+)\/places\/(\d+)$/, ({ cave, id, sousId }) => cave.retirerDeLaCase(id, sousId)],
+    ['POST', /^\/api\/places\/deplacer$/, async ({ req, cave }) => cave.changerDeCase(Deplacements.parse(await corpsJson(req)).deplacements)],
     ['GET', /^\/api\/zones$/, ({ cave }) => cave.listerZones()],
     ['POST', /^\/api\/zones$/, async ({ req, cave }) => cave.creerZone(Zone.parse(await corpsJson(req)))],
     ['PUT', /^\/api\/zones\/(\d+)$/, async ({ req, cave, id }) => cave.modifierZone(id, Zone.parse(await corpsJson(req)))],
