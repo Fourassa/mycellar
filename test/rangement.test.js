@@ -141,7 +141,7 @@ test('une base déjà remplie est migrée sans perte', (t) => {
   db.close();
 
   const base = ouvrirBase(dossier);
-  const [b] = base.lister();
+  const [b] = base.cave({ id: 1, role: 'admin' }).lister();
   assert.deepEqual([b.domaine, b.emplacement, b.notes, b.photo, b.quantite, b.places], ['Ancien', 'Casier 4', 'note', '1-2.jpg', 5, []]);
   base.fermer();
 });

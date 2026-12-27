@@ -1,4 +1,5 @@
 import { api, urlPhoto } from './api.js';
+import { vueBienvenue, vueCompte, vueConnexion, vueInformations } from './compte-vue.js';
 import { annoncer, h, occuper } from './dom.js';
 import { aujourdhui, formulaireFiche, lireFormulaire } from './formulaire.js';
 import { blocGarde, etiquetteGarde } from './garde-vue.js';
@@ -23,18 +24,27 @@ const vues = [
   [/^#\/bouteille\/(\d+)\/modifier$/, vueModification],
   [/^#\/zones$/, vueZones],
   [/^#\/zone\/(\d+)$/, vueZone],
+  [/^#\/compte$/, vueCompte],
+];
+/** Les seules pages visibles sans compte. */
+const vuesPubliques = [
+  [/^#\/connexion(?:\/(\d+))?$/, vueConnexion],
+  [/^#\/bienvenue$/, vueBienvenue],
+  [/^#\/informations$/, vueInformations],
 ];
 
 async function afficher() {
   const numero = ++affichage;
   const adresse = location.hash;
-  const trouvee = vues.find(([motif]) => motif.test(adresse));
+  const chercher = (liste) => liste.find(([motif]) => motif.test(adresse));
+  const publique = chercher(vuesPubliques);
+  const trouvee = publique ?? chercher(vues);
   const [vue, id] = trouvee ? [trouvee[1], trouvee[0].exec(adresse)[1]] : [vueCave];
   try {
-    config ??= await api.config();
+    if (!publique) config ??= await api.config();
     const contenu = await vue(id);
     if (numero !== affichage) return;
-    entete.hidden = false;
+    entete.hidden = Boolean(publique);
     page.replaceChildren(...contenu);
     scrollTo(0, 0);
   } catch (erreur) {
@@ -51,33 +61,13 @@ function aller(adresse) {
   else location.hash = adresse;
 }
 
-function vueConnexion() {
-  affichage += 1;
-  entete.hidden = true;
-  const erreur = h('p', { className: 'erreur', role: 'alert' });
-  const saisie = h('input', { type: 'password', name: 'mot_de_passe', autocomplete: 'current-password', required: true });
-  const bouton = h('button', { className: 'principal' }, 'Entrer');
-  page.replaceChildren(h('form', {
-    className: 'connexion',
-    onsubmit: (evenement) => {
-      evenement.preventDefault();
-      occuper(bouton, erreur, async () => {
-        await api.connecter(saisie.value);
-        await afficher();
-      });
-    },
-  }, h('h1', {}, 'Ma cave'), h('label', {}, 'Mot de passe', saisie), erreur, bouton));
-  saisie.focus();
-}
-
 async function vueCave() {
   const [bouteilles, zones] = await Promise.all([api.lister(), api.zones()]);
   if (!bouteilles.length) {
     return [h('div', { className: 'vide' },
       h('h1', {}, 'Votre cave est vide'),
       h('p', { className: 'discret' }, "Photographiez une étiquette pour ajouter votre première bouteille."),
-      h('a', { className: 'bouton principal', href: '#/ajouter' }, 'Ajouter une bouteille'),
-      boutonDeconnexion())];
+      h('a', { className: 'bouton principal', href: '#/ajouter' }, 'Ajouter une bouteille'))];
   }
 
   // Une zone supprimée entre-temps ne doit pas laisser un filtre invisible.
@@ -157,22 +147,7 @@ async function vueCave() {
       zones.length > 0 && choix('zone', 'Zone', [['', 'Toutes zones'], ...zones.map((z) => [String(z.id), z.nom]), ['a-ranger', 'À ranger']]),
       choix('stock', 'Stock', [['en-cave', 'En cave'], ['epuisees', 'Épuisées'], ['toutes', 'Toutes']])),
     erreur, liste, aucun,
-    h('div', { className: 'actions' }, boutonDeconnexion()),
   ];
-}
-
-function boutonDeconnexion() {
-  return h('button', {
-    className: 'lien',
-    onclick: async () => {
-      try {
-        await api.deconnecter();
-        vueConnexion();
-      } catch (erreur) {
-        annoncer(erreur.message);
-      }
-    },
-  }, 'Se déconnecter');
 }
 
 /** Deux boutons distincts : certains téléphones Android ne proposent pas l'appareil photo sinon. */
@@ -409,5 +384,5 @@ async function vueModification(id) {
 }
 
 addEventListener('hashchange', afficher);
-addEventListener('session-expiree', vueConnexion);
+addEventListener('session-expiree', () => location.replace('#/connexion'));
 afficher();

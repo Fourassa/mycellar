@@ -30,7 +30,7 @@ header {
   padding: .6rem max(1rem, calc((100vw - 60rem) / 2));
   background: var(--surface); border-bottom: 1px solid var(--trait);
 }
-.titre { font-weight: 700; font-size: 1.15rem; color: inherit; text-decoration: none; }
+.titre { white-space: nowrap; font-weight: 700; font-size: 1.15rem; color: inherit; text-decoration: none; }
 header nav { display: flex; align-items: center; gap: 1rem; }
 header nav a:not(.bouton) { padding: .6rem .25rem; }
 main {
@@ -49,6 +49,7 @@ button:disabled { opacity: .55; cursor: default; }
 .principal { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); font-weight: 600; }
 .lien { background: none; border-color: transparent; padding-inline: .25rem; color: var(--accent); text-decoration: underline; }
 .danger { color: var(--alerte); }
+main > .danger { justify-self: start; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 
@@ -66,7 +67,11 @@ label small { display: none; color: var(--discret); }
 form { display: grid; gap: 1.25rem; }
 .champs { display: grid; gap: .9rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .large { grid-column: 1 / -1; }
-.connexion { max-width: 22rem; margin: 12vh auto 0; }
+.connexion { width: 100%; max-width: 22rem; margin: 12vh auto 0; }
+.connexion form { gap: .9rem; }
+.connexion summary { min-height: 2.75rem; padding: .6rem 0; cursor: pointer; }
+.texte-long { max-width: 42rem; }
+p.texte-long, .texte-long p { white-space: pre-line; }
 
 .filtres { display: grid; gap: .6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .filtres input { grid-column: 1 / -1; }
@@ -113,6 +118,7 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .mouvement { display: grid; gap: .75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
 .journal { list-style: none; margin: 0; padding: 0; }
 .journal li { display: flex; gap: 1rem; padding: .45rem 0; border-bottom: 1px solid var(--trait); font-variant-numeric: tabular-nums; }
+.journal .membre { align-items: center; justify-content: space-between; flex-wrap: wrap; overflow-wrap: anywhere; }
 .journal b { min-width: 3ch; text-align: right; }
 .vide { display: grid; gap: 1rem; justify-items: center; text-align: center; padding: 3rem 1rem; }
 .avis { padding: .8rem 1rem; border: 1px solid var(--averifier-trait); background: var(--averifier); border-radius: .5rem; display: grid; gap: .6rem; }

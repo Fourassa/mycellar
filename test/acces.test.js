@@ -4,8 +4,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { creerAcces, regrouper } from '../server/acces.js';
+import { creerLimiteur, regrouper } from '../server/acces.js';
 import { demarrer, JPEG, MOT_DE_PASSE } from './outils.js';
+
+/** Relevées dans le code : une route ajoutée est contrôlée sans qu'on y pense. */
+const ROUTES = fs.readFileSync(new URL('../server/app.js', import.meta.url), 'utf8')
+  .split(/\n    \[(?=')/).slice(1)
+  .map((bloc) => {
+    const [, methode, motif] = /^'([A-Z]+)', \/\^(.+?)\$\//.exec(bloc);
+    return { methode, chemin: motif.replaceAll('\\/', '/').replaceAll('(\\d+)', '1'), publique: /'public'\],\s*$/.test(bloc) };
+  });
 
 const essayer = (appeler, ip, mot_de_passe = 'non') =>
   appeler('POST', '/api/session', { mot_de_passe }, ip ? { 'CF-Connecting-IP': ip } : {});
@@ -24,17 +32,24 @@ test("sur le réseau local, une adresse inventée dans l'en-tête est ignorée",
 });
 
 test('un plafond global arrête une attaque répartie, sans fermer le réseau local', () => {
-  const acces = creerAcces(MOT_DE_PASSE, 'sel');
-  const refus = (ip, canal) => {
-    try {
-      return acces.ouvrir('non', ip, canal);
-    } catch (erreur) {
-      return erreur.statut;
-    }
-  };
-  for (let i = 0; i < 200; i++) assert.equal(refus(`203.0.113.${i}`, 'internet'), 401);
-  assert.equal(refus('198.51.100.1', 'internet'), 429);
-  assert.ok(acces.ouvrir(MOT_DE_PASSE, '192.0.2.1', 'local'));
+  const essais = creerLimiteur({ max: 10, maxCanal: 200 });
+  for (let i = 0; i < 200; i++) essais.prendre('internet', `203.0.113.${i}`);
+  assert.throws(() => essais.prendre('internet', '198.51.100.1'), /Trop d'essais/);
+  essais.prendre('local', '192.0.2.1');
+});
+
+test('réussir une fois ne remet pas les essais à zéro', async (t) => {
+  const { appeler } = await demarrer(t);
+  for (let i = 0; i < 9; i++) await essayer(appeler);
+  assert.equal((await essayer(appeler, null, MOT_DE_PASSE)).statut, 200);
+  assert.equal((await essayer(appeler)).statut, 401);
+  assert.equal((await essayer(appeler)).statut, 429);
+});
+
+test('des essais simultanés ne dépassent pas la limite', async (t) => {
+  const { appeler } = await demarrer(t);
+  const statuts = (await Promise.all(Array.from({ length: 30 }, () => essayer(appeler)))).map((r) => r.statut);
+  assert.equal(statuts.filter((s) => s === 401).length, 10);
 });
 
 test('les adresses IPv6 d’un même abonné comptent ensemble', () => {
@@ -55,15 +70,16 @@ test('le cookie est réservé au HTTPS par le tunnel, et utilisable en HTTP en l
 
 test("aucune adresse de l'API ne répond sans connexion", async (t) => {
   const { appeler } = await demarrer(t, { tunnel: true });
-  const source = fs.readFileSync(new URL('../server/app.js', import.meta.url), 'utf8');
-  const routes = [...source.matchAll(/\['([A-Z]+)', \/\^(.+?)\$\//g)]
-    .map(([, methode, motif]) => [methode, motif.replaceAll('\\/', '/').replaceAll('(\\d+)', '1')])
-    .filter(([, chemin]) => chemin !== '/api/session');
-  assert.ok(routes.length >= 15);
-  for (const [methode, chemin] of routes) {
+  const prives = ROUTES.filter((r) => !r.publique);
+  assert.ok(prives.length >= 24);
+  for (const { methode, chemin } of prives) {
     const contenu = methode === 'GET' ? undefined : chemin.includes('photo') ? JPEG : {};
     assert.equal((await appeler(methode, chemin, contenu)).statut, 401, `${methode} ${chemin}`);
   }
+  assert.deepEqual(ROUTES.filter((r) => r.publique).map((r) => `${r.methode} ${r.chemin}`), [
+    'GET /api/connexion', 'GET /api/informations', 'POST /api/session', 'DELETE /api/session', 'POST /api/google', 'GET /api/google/retour',
+    'POST /api/courriel', 'POST /api/courriel/code', 'GET /api/inscription', 'POST /api/inscription',
+  ]);
 });
 
 test('un mot de passe trop court laisse le port du tunnel fermé', async (t) => {

@@ -2,10 +2,14 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { ZodError } from 'zod';
-import { DUREE_SESSION } from './acces.js';
+import { regrouper } from './acces.js';
+import { LIMITES } from './base.js';
+import { DUREE_SESSION, LECTURES_PAR_JOUR } from './comptes.js';
+import { DUREE_INSCRIPTION, DUREE_OAUTH } from './connexion.js';
 import { ErreurApi } from './erreurs.js';
-import { Fiche, Mouvement, NouvelleFiche, Place, Zone } from './fiche.js';
+import { Code, Courriel, Fiche, Mouvement, NouvelleFiche, Place, Reglages, Zone } from './fiche.js';
 import { reconnaitre, TAILLE_MAX, typeDuFichier } from './image.js';
+import { INFORMATIONS_PROPOSEES } from './informations.js';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
 const TYPES = {
@@ -20,60 +24,175 @@ const TYPES = {
  * `tunnel` sert un port réservé à Cloudflare Tunnel, jamais publié sur le réseau local.
  * Là seulement, l'adresse du visiteur annoncée par Cloudflare est crue et le HTTPS est certain.
  */
-export function creerApp({ base, acces, lireEtiquette, tunnel = false }) {
-  const adresseVisiteur = (req) => (tunnel && req.headers['cf-connecting-ip']) || req.socket.remoteAddress;
+export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel = false }) {
+  const { comptes } = base;
+  const { google, courriel } = connexion;
+  const canal = tunnel ? 'internet' : 'local';
+  const visiteur = (req) => regrouper((tunnel && req.headers['cf-connecting-ip']) || req.socket.remoteAddress);
   const enHttps = (req) => tunnel || req.headers['x-forwarded-proto'] === 'https';
+  // Google ne renvoie que vers l'adresse publique : ailleurs, le retour perdrait le cookie.
+  const surLeSite = (req) => Boolean(site) && req.headers.host === new URL(site).host;
 
+  const poser = (req, res, nom, valeur, duree) => res.appendHeader('Set-Cookie', cookie(nom, valeur, duree, enHttps(req)));
+  function admettre(req, res, { jeton, inscription }) {
+    if (jeton) poser(req, res, 'session', jeton, DUREE_SESSION);
+    poser(req, res, 'inscription', inscription ?? '', inscription ? DUREE_INSCRIPTION : 0);
+    return { a_inscrire: Boolean(inscription) };
+  }
+  function exigerGoogle(req) {
+    if (!google || !surLeSite(req)) throw new ErreurApi(503, "La connexion avec Google n'est pas disponible à cette adresse");
+  }
+  function effacerCompte(id) {
+    const compte = comptes.parId(id);
+    if (!compte) throw new ErreurApi(404, "Ce compte n'existe pas");
+    if (compte.role === 'admin') throw new ErreurApi(403, "Le compte de l'administrateur ne peut pas être supprimé");
+    base.cave(compte).effacerPhotos();
+    comptes.supprimer(id);
+  }
+  const decrireCompte = ({ google_sub, ...compte }) => ({ ...compte, google: Boolean(google_sub), ...base.cave(compte).occupation() });
+
+  // Sans quatrième élément, une route exige un compte et ne reçoit que la cave de ce compte.
   const routes = [
+    ['GET', /^\/api\/connexion$/, ({ req }) => ({
+      google: Boolean(google) && surLeSite(req),
+      courriel: Boolean(courriel),
+      mot_de_passe: connexion.motDePasseAccepte(canal),
+      inscriptions: comptes.reglages().inscriptions_ouvertes,
+      site: google && !surLeSite(req) ? site : null,
+    }), 'public'],
+    ['GET', /^\/api\/informations$/, () => ({ texte: comptes.reglages().informations }), 'public'],
     ['POST', /^\/api\/session$/, async ({ req, res }) => {
       const { mot_de_passe } = await corpsJson(req);
-      const jeton = acces.ouvrir(mot_de_passe, adresseVisiteur(req), tunnel ? 'internet' : 'local');
-      res.setHeader('Set-Cookie', cookie(jeton, DUREE_SESSION / 1000, enHttps(req)));
-    }],
+      return admettre(req, res, connexion.parMotDePasse(mot_de_passe, visiteur(req), canal));
+    }, 'public'],
     ['DELETE', /^\/api\/session$/, ({ req, res }) => {
-      res.setHeader('Set-Cookie', cookie('', 0, enHttps(req)));
+      comptes.fermerSession(lireCookie(req, 'session'));
+      poser(req, res, 'session', '', 0);
+    }, 'public'],
+    ['POST', /^\/api\/google$/, async ({ req, res }) => {
+      await corpsJson(req);
+      exigerGoogle(req);
+      const { url, cookie: valeur } = connexion.partirVersGoogle();
+      poser(req, res, 'oauth', valeur, DUREE_OAUTH);
+      return { url };
+    }, 'public'],
+    ['GET', /^\/api\/google\/retour$/, async ({ req, res, recherche }) => {
+      let suite;
+      try {
+        exigerGoogle(req);
+        const { relie, ...acces } = await connexion.revenirDeGoogle(
+          { code: recherche.get('code'), etat: recherche.get('state'), cookie: lireCookie(req, 'oauth') }, visiteur(req), canal);
+        suite = relie ? '#/compte' : admettre(req, res, acces).a_inscrire ? '#/bienvenue' : '';
+      } catch (erreur) {
+        if (!(erreur instanceof ErreurApi)) throw erreur;
+        suite = `#/connexion/${erreur.statut}`;
+      }
+      poser(req, res, 'oauth', '', 0);
+      res.writeHead(303, { Location: `/${suite}` }).end();
+    }, 'public'],
+    ['POST', /^\/api\/courriel$/, async ({ req }) => {
+      const { courriel: destinataire } = Courriel.parse(await corpsJson(req));
+      if (!courriel) throw new ErreurApi(503, "L'envoi de codes n'est pas configuré");
+      return connexion.demanderCode(destinataire, visiteur(req), canal);
+    }, 'public'],
+    ['POST', /^\/api\/courriel\/code$/, async ({ req, res }) =>
+      admettre(req, res, connexion.parCode(Code.parse(await corpsJson(req)), visiteur(req), canal)), 'public'],
+    ['GET', /^\/api\/inscription$/, ({ req }) => {
+      const { courriel: adresse } = connexion.lireInscription(lireCookie(req, 'inscription'));
+      return { courriel: adresse, informations: comptes.reglages().informations };
+    }, 'public'],
+    ['POST', /^\/api\/inscription$/, async ({ req, res }) => {
+      await corpsJson(req);
+      return admettre(req, res, connexion.inscrire(lireCookie(req, 'inscription')));
+    }, 'public'],
+
+    ['GET', /^\/api\/compte$/, ({ req, compte }) => ({
+      ...decrireCompte(compte),
+      limites: compte.role === 'admin' ? null : { ...LIMITES, lectures: LECTURES_PAR_JOUR.compte },
+      google_possible: Boolean(google) && surLeSite(req),
+    })],
+    ['POST', /^\/api\/compte\/google$/, async ({ req, res, compte }) => {
+      await corpsJson(req);
+      exigerGoogle(req);
+      const { url, cookie: valeur } = connexion.partirVersGoogle(compte);
+      poser(req, res, 'oauth', valeur, DUREE_OAUTH);
+      return { url };
     }],
+    ['DELETE', /^\/api\/compte\/sessions$/, ({ req, res, compte }) => {
+      comptes.fermerSessions(compte.id);
+      poser(req, res, 'session', '', 0);
+    }],
+    ['DELETE', /^\/api\/compte$/, ({ req, res, compte }) => {
+      effacerCompte(compte.id);
+      poser(req, res, 'session', '', 0);
+    }],
+
+    ['GET', /^\/api\/admin$/, () => ({
+      reglages: comptes.reglages(),
+      informations_proposees: INFORMATIONS_PROPOSEES,
+      google: Boolean(google),
+      courriel: Boolean(courriel),
+      comptes: comptes.lister().map(decrireCompte),
+    }), 'admin'],
+    ['PUT', /^\/api\/admin\/reglages$/, async ({ req }) => {
+      const reglages = Reglages.parse(await corpsJson(req));
+      if (reglages.inscriptions_ouvertes && !google && !courriel) {
+        throw new ErreurApi(409, "Configurez d'abord la connexion avec Google ou l'envoi d'e-mails");
+      }
+      return comptes.regler(reglages);
+    }, 'admin'],
+    ['DELETE', /^\/api\/admin\/comptes\/(\d+)$/, ({ id }) => effacerCompte(id), 'admin'],
+
     ['GET', /^\/api\/config$/, () => ({ lecture_etiquette: Boolean(lireEtiquette) })],
-    ['POST', /^\/api\/etiquettes$/, async ({ req }) => {
+    ['POST', /^\/api\/etiquettes$/, async ({ req, compte }) => {
       exigerType(req, 'image/');
       if (!lireEtiquette) throw new ErreurApi(503, "La lecture des étiquettes n'est pas configurée sur le serveur");
       const octets = await corps(req, TAILLE_MAX);
-      return lireEtiquette(octets, reconnaitre(octets).type);
+      const { type } = reconnaitre(octets);
+      comptes.compterLecture(compte);
+      return lireEtiquette(octets, type);
     }],
-    ['GET', /^\/api\/bouteilles$/, () => base.lister()],
-    ['POST', /^\/api\/bouteilles$/, async ({ req }) => base.creer(NouvelleFiche.parse(await corpsJson(req)))],
-    ['GET', /^\/api\/bouteilles\/(\d+)$/, ({ id }) => base.lire(id)],
-    ['PUT', /^\/api\/bouteilles\/(\d+)$/, async ({ req, id }) => base.modifier(id, Fiche.parse(await corpsJson(req)))],
-    ['DELETE', /^\/api\/bouteilles\/(\d+)$/, ({ id }) => base.supprimer(id)],
-    ['GET', /^\/api\/bouteilles\/(\d+)\/mouvements$/, ({ id }) => base.listerMouvements(id)],
-    ['POST', /^\/api\/bouteilles\/(\d+)\/mouvements$/, async ({ req, id }) =>
-      base.ajouterMouvement(id, Mouvement.parse(await corpsJson(req)))],
-    ['PUT', /^\/api\/bouteilles\/(\d+)\/photo$/, async ({ req, id }) => {
+    ['GET', /^\/api\/bouteilles$/, ({ cave }) => cave.lister()],
+    ['POST', /^\/api\/bouteilles$/, async ({ req, cave }) => cave.creer(NouvelleFiche.parse(await corpsJson(req)))],
+    ['GET', /^\/api\/bouteilles\/(\d+)$/, ({ cave, id }) => cave.lire(id)],
+    ['PUT', /^\/api\/bouteilles\/(\d+)$/, async ({ req, cave, id }) => cave.modifier(id, Fiche.parse(await corpsJson(req)))],
+    ['DELETE', /^\/api\/bouteilles\/(\d+)$/, ({ cave, id }) => cave.supprimer(id)],
+    ['GET', /^\/api\/bouteilles\/(\d+)\/mouvements$/, ({ cave, id }) => cave.listerMouvements(id)],
+    ['POST', /^\/api\/bouteilles\/(\d+)\/mouvements$/, async ({ req, cave, id }) =>
+      cave.ajouterMouvement(id, Mouvement.parse(await corpsJson(req)))],
+    ['PUT', /^\/api\/bouteilles\/(\d+)\/photo$/, async ({ req, cave, id }) => {
       const octets = await corps(req, TAILLE_MAX);
-      return base.enregistrerPhoto(id, octets, reconnaitre(octets).extension);
+      return cave.enregistrerPhoto(id, octets, reconnaitre(octets).extension);
     }],
-    ['GET', /^\/api\/bouteilles\/(\d+)\/photo$/, ({ res, id }) => {
-      const { nom, octets } = base.lirePhoto(id);
+    ['GET', /^\/api\/bouteilles\/(\d+)\/photo$/, ({ res, cave, id }) => {
+      const { nom, octets } = cave.lirePhoto(id);
       res.setHeader('Content-Type', typeDuFichier(nom));
       res.end(octets);
     }],
-    ['POST', /^\/api\/bouteilles\/(\d+)\/places$/, async ({ req, id }) => base.ranger(id, Place.parse(await corpsJson(req)))],
-    ['DELETE', /^\/api\/bouteilles\/(\d+)\/places\/(\d+)$/, ({ id, sousId }) => base.retirerDeLaCase(id, sousId)],
-    ['GET', /^\/api\/zones$/, () => base.listerZones()],
-    ['POST', /^\/api\/zones$/, async ({ req }) => base.creerZone(Zone.parse(await corpsJson(req)))],
-    ['PUT', /^\/api\/zones\/(\d+)$/, async ({ req, id }) => base.modifierZone(id, Zone.parse(await corpsJson(req)))],
-    ['DELETE', /^\/api\/zones\/(\d+)$/, ({ id }) => base.supprimerZone(id)],
+    ['POST', /^\/api\/bouteilles\/(\d+)\/places$/, async ({ req, cave, id }) => cave.ranger(id, Place.parse(await corpsJson(req)))],
+    ['DELETE', /^\/api\/bouteilles\/(\d+)\/places\/(\d+)$/, ({ cave, id, sousId }) => cave.retirerDeLaCase(id, sousId)],
+    ['GET', /^\/api\/zones$/, ({ cave }) => cave.listerZones()],
+    ['POST', /^\/api\/zones$/, async ({ req, cave }) => cave.creerZone(Zone.parse(await corpsJson(req)))],
+    ['PUT', /^\/api\/zones\/(\d+)$/, async ({ req, cave, id }) => cave.modifierZone(id, Zone.parse(await corpsJson(req)))],
+    ['DELETE', /^\/api\/zones\/(\d+)$/, ({ cave, id }) => cave.supprimerZone(id)],
   ];
 
-  async function traiterApi(req, res, chemin) {
+  async function traiterApi(req, res, { pathname, searchParams: recherche }) {
+    const chemin = decodeURIComponent(pathname);
     res.setHeader('Cache-Control', 'no-store');
-    if (chemin !== '/api/session') acces.verifier(lireCookie(req));
-
     const candidates = routes.filter(([, motif]) => motif.test(chemin));
     const route = candidates.find(([methode]) => methode === req.method);
+    const [, motif, action, acces = 'compte'] = route ?? [];
+    let compte;
+    let cave;
+    if (acces !== 'public') {
+      compte = comptes.parSession(lireCookie(req, 'session'));
+      cave = base.cave(compte);
+    }
     if (!route) throw new ErreurApi(candidates.length ? 405 : 404, 'Adresse inconnue');
-    const [id, sousId] = route[1].exec(chemin).slice(1).map(Number);
-    const resultat = await route[2]({ req, res, id, sousId });
+    if (acces === 'admin' && compte.role !== 'admin') throw new ErreurApi(403, "Réservé à l'administrateur");
+    const [id, sousId] = motif.exec(chemin).slice(1).map(Number);
+    const resultat = await action({ req, res, recherche, compte, cave, id, sousId });
     if (!res.writableEnded) json(res, 200, resultat ?? null);
   }
 
@@ -84,9 +203,9 @@ export function creerApp({ base, acces, lireEtiquette, tunnel = false }) {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
     try {
-      const chemin = decodeURIComponent(new URL(req.url, 'http://local').pathname);
-      if (chemin.startsWith('/api/')) await traiterApi(req, res, chemin);
-      else await servirFichier(req, res, chemin);
+      const url = new URL(req.url, 'http://local');
+      if (url.pathname.startsWith('/api/')) await traiterApi(req, res, url);
+      else await servirFichier(req, res, decodeURIComponent(url.pathname));
     } catch (erreur) {
       repondreErreur(res, erreur);
     }
@@ -110,15 +229,16 @@ function json(res, statut, donnees) {
   res.end(JSON.stringify(donnees));
 }
 
-const NOM_COOKIE = 'mycellar_session';
-
-function cookie(valeur, duree, https) {
-  return `${NOM_COOKIE}=${valeur}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${duree}${https ? '; Secure' : ''}`;
+/** Lax pour le retour de Google, qui part d'un autre site ; Strict partout ailleurs. */
+function cookie(nom, valeur, duree, https) {
+  const portee = nom === 'oauth' ? 'SameSite=Lax; Path=/api/google' : 'SameSite=Strict; Path=/';
+  return `mycellar_${nom}=${valeur}; HttpOnly; ${portee}; Max-Age=${duree / 1000}${https ? '; Secure' : ''}`;
 }
 
-function lireCookie(req) {
+function lireCookie(req, nom) {
   const morceaux = (req.headers.cookie ?? '').split(';').map((m) => m.trim());
-  return morceaux.find((m) => m.startsWith(`${NOM_COOKIE}=`))?.slice(NOM_COOKIE.length + 1);
+  const debut = `mycellar_${nom}=`;
+  return morceaux.find((m) => m.startsWith(debut))?.slice(debut.length);
 }
 
 /**

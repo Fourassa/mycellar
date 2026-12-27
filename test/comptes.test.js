@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { LIMITES, ouvrirBase } from '../server/base.js';
+import { LECTURES_PAR_JOUR } from '../server/comptes.js';
+import { INFORMATIONS_PROPOSEES } from '../server/informations.js';
+import { demarrer, JPEG } from './outils.js';
+
+const VIN = { domaine: 'Château Test', couleur: 'rouge', millesime: 2015, quantite: 3 };
+const ZONE = { nom: 'Cave du fond', colonnes: 4, lignes: 5 };
+
+/** Une fiche avec photo, rangée dans une zone. */
+async function remplir({ appeler }) {
+  const { corps: vin } = await appeler('POST', '/api/bouteilles', VIN);
+  const { corps: zone } = await appeler('POST', '/api/zones', ZONE);
+  await appeler('PUT', `/api/bouteilles/${vin.id}/photo`, JPEG);
+  const { corps } = await appeler('POST', `/api/bouteilles/${vin.id}/places`, { zone_id: zone.id, colonne: 1, ligne: 1 });
+  return { vin: corps, zone };
+}
+const photos = (dossier) => fs.readdirSync(path.join(dossier, 'photos')).length;
+
+test('aucune route ne donne accès à la cave d’un autre, pas même à l’administrateur', async (t) => {
+  const site = await demarrer(t);
+  const alice = site.membre('alice@exemple.fr');
+  const { vin, zone } = await remplir(alice);
+  const bob = site.membre('bob@exemple.fr');
+  await site.connecter();
+  const etat = async () => JSON.stringify([
+    (await alice.appeler('GET', '/api/bouteilles')).corps, (await alice.appeler('GET', '/api/zones')).corps,
+    (await alice.appeler('GET', `/api/bouteilles/${vin.id}/mouvements`)).corps]);
+  const avant = await etat();
+  const fiche = `/api/bouteilles/${vin.id}`;
+
+  for (const intrus of [bob, site]) {
+    const { corps: sien } = await intrus.appeler('POST', '/api/bouteilles', { ...VIN, domaine: 'Autre' });
+    const tentatives = [
+      ['GET', fiche], ['PUT', fiche, { ...VIN, domaine: 'Volé' }], ['DELETE', fiche],
+      ['GET', `${fiche}/mouvements`], ['POST', `${fiche}/mouvements`, { type: 'sortie', nombre: 1 }],
+      ['GET', `${fiche}/photo`], ['PUT', `${fiche}/photo`, JPEG],
+      ['POST', `${fiche}/places`, { zone_id: zone.id, colonne: 2, ligne: 2 }],
+      ['DELETE', `${fiche}/places/${vin.places[0].id}`],
+      ['DELETE', `/api/bouteilles/${sien.id}/places/${vin.places[0].id}`],
+      ['POST', `/api/bouteilles/${sien.id}/places`, { zone_id: zone.id, colonne: 1, ligne: 1 }],
+      ['PUT', `/api/zones/${zone.id}`, ZONE], ['DELETE', `/api/zones/${zone.id}`],
+    ];
+    for (const [methode, chemin, contenu] of tentatives) {
+      const { statut, corps } = await intrus.appeler(methode, chemin, contenu);
+      assert.equal(statut, 404, `${methode} ${chemin}`);
+      assert.doesNotMatch(JSON.stringify(corps), /Château Test|Cave du fond/);
+    }
+    assert.deepEqual((await intrus.appeler('GET', '/api/bouteilles')).corps.map((b) => b.domaine), ['Autre']);
+    assert.deepEqual((await intrus.appeler('GET', '/api/zones')).corps, []);
+    // Le compte propriétaire ne se choisit pas dans l'envoi, et ne sort pas de l'API.
+    const { corps: forcee } = await intrus.appeler('PUT', `/api/bouteilles/${sien.id}`, { ...VIN, compte_id: alice.id });
+    assert.equal('compte_id' in forcee, false);
+    // Un même nom de zone reste possible chez chacun.
+    assert.equal((await intrus.appeler('POST', '/api/zones', ZONE)).statut, 200);
+  }
+  assert.equal(await etat(), avant);
+  assert.deepEqual((await alice.appeler('GET', `${fiche}/photo`)).corps, JPEG);
+});
+
+test('un membre n’atteint pas l’administration', async (t) => {
+  const site = await demarrer(t);
+  const alice = site.membre('alice@exemple.fr');
+  const bob = site.membre('bob@exemple.fr');
+  assert.equal((await alice.appeler('GET', '/api/admin')).statut, 403);
+  assert.equal((await alice.appeler('PUT', '/api/admin/reglages', {})).statut, 403);
+  assert.equal((await alice.appeler('DELETE', `/api/admin/comptes/${bob.id}`)).statut, 403);
+  assert.equal((await bob.appeler('GET', '/api/compte')).statut, 200);
+});
+
+test('supprimer un compte efface ses données et ses photos, et rien d’autre', async (t) => {
+  const site = await demarrer(t);
+  const [alice, bob] = [site.membre('alice@exemple.fr'), site.membre('bob@exemple.fr')];
+  await remplir(alice);
+  await remplir(bob);
+  await site.connecter();
+  assert.equal(photos(site.dossier), 2);
+
+  assert.equal((await alice.appeler('DELETE', '/api/compte')).statut, 200);
+  assert.equal(photos(site.dossier), 1);
+  assert.equal(site.base.comptes.parCourriel('alice@exemple.fr'), null);
+  const db = new DatabaseSync(path.join(site.dossier, 'cave.sqlite'), { readOnly: true });
+  for (const table of ['bouteilles', 'zones', 'places', 'mouvements']) {
+    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 1, table);
+  }
+  db.close();
+
+  assert.equal((await site.appeler('DELETE', `/api/admin/comptes/${bob.id}`)).statut, 200);
+  assert.equal((await bob.appeler('GET', '/api/bouteilles')).statut, 401);
+  assert.equal(photos(site.dossier), 0);
+  assert.equal((await site.appeler('DELETE', '/api/compte')).statut, 403);
+  assert.equal((await site.appeler('DELETE', '/api/admin/comptes/1')).statut, 403);
+});
+
+test('une session se ferme vraiment, sur un appareil ou sur tous', async (t) => {
+  const site = await demarrer(t);
+  await site.connecter();
+  const vole = site.visiteur();
+  vole.cookies.set('mycellar_session', site.cookies.get('mycellar_session'));
+  await site.appeler('DELETE', '/api/session');
+  assert.equal((await vole.appeler('GET', '/api/bouteilles')).statut, 401);
+
+  const [un, deux] = [site.visiteur(), site.visiteur()];
+  await un.connecter();
+  await deux.connecter();
+  await un.appeler('DELETE', '/api/compte/sessions');
+  assert.equal((await deux.appeler('GET', '/api/bouteilles')).statut, 401);
+});
+
+test('les limites s’appliquent aux membres, pas à l’administrateur', async (t) => {
+  const site = await demarrer(t, { lireEtiquette: async () => ({ fiche: {}, a_verifier: [] }) });
+  const alice = site.membre('alice@exemple.fr');
+  const cave = site.base.cave({ id: alice.id, role: 'admin' });
+  const fiche = { ...VIN, contenance_cl: 75 };
+  for (let i = 0; i < LIMITES.fiches; i++) cave.creer({ ...fiche, date: undefined });
+  const refus = await alice.appeler('POST', '/api/bouteilles', VIN);
+  assert.deepEqual([refus.statut, refus.corps.erreur], [409, 'Limite atteinte : 500 fiches au maximum']);
+
+  const [{ id }] = cave.lister();
+  fs.writeFileSync(path.join(site.dossier, 'photos', 'grosse.jpg'), '');
+  fs.truncateSync(path.join(site.dossier, 'photos', 'grosse.jpg'), LIMITES.photos);
+  const db = new DatabaseSync(path.join(site.dossier, 'cave.sqlite'));
+  db.prepare("UPDATE bouteilles SET photo = 'grosse.jpg' WHERE id = ?").run(id + 1);
+  db.close();
+  assert.equal((await alice.appeler('PUT', `/api/bouteilles/${id}/photo`, JPEG)).statut, 409);
+  assert.equal((await alice.appeler('PUT', `/api/bouteilles/${id + 1}/photo`, JPEG)).statut, 200);
+  assert.equal((await alice.appeler('PUT', `/api/bouteilles/${id}/photo`, JPEG)).statut, 200);
+
+  await site.connecter();
+  for (let i = 0; i < LECTURES_PAR_JOUR.compte; i++) assert.equal((await alice.appeler('POST', '/api/etiquettes', JPEG)).statut, 200);
+  assert.equal((await alice.appeler('POST', '/api/etiquettes', JPEG)).statut, 429);
+  for (let i = 0; i <= LECTURES_PAR_JOUR.compte; i++) assert.equal((await site.appeler('POST', '/api/etiquettes', JPEG)).statut, 200);
+});
+
+test('les membres se partagent un plafond de lectures, même après une suppression de compte', async (t) => {
+  const { base, membre } = await demarrer(t);
+  let faites = 0;
+  for (let i = 0; faites < LECTURES_PAR_JOUR.membres; i++) {
+    const { id } = membre(`m${i}@exemple.fr`);
+    for (let n = 0; n < LECTURES_PAR_JOUR.compte && faites < LECTURES_PAR_JOUR.membres; n++, faites++) base.comptes.compterLecture({ id, role: 'membre' });
+    base.comptes.supprimer(id);
+  }
+  assert.throws(() => base.comptes.compterLecture({ id: membre('dernier@exemple.fr').id, role: 'membre' }), /partagées/);
+  base.comptes.compterLecture({ id: 1, role: 'admin' });
+});
+
+test('les inscriptions n’ouvrent qu’avec un texte relu et un moyen de se connecter', async (t) => {
+  const regler = (site, valeurs) => site.appeler('PUT', '/api/admin/reglages', { inscriptions_ouvertes: true, comptes_max: 2, informations: 'Texte relu', ...valeurs });
+  const sansMoyen = await demarrer(t);
+  await sansMoyen.connecter();
+  assert.equal((await regler(sansMoyen)).statut, 409);
+
+  const site = await demarrer(t, { courriel: { envoyerCode: async () => {} } });
+  await site.connecter();
+  assert.equal((await site.appeler('GET', '/api/connexion')).corps.inscriptions, false);
+  for (const informations of ['', INFORMATIONS_PROPOSEES]) assert.equal((await regler(site, { informations })).corps.champ, 'informations');
+  assert.equal((await regler(site)).statut, 200);
+  assert.deepEqual((await site.appeler('GET', '/api/informations')).corps, { texte: 'Texte relu' });
+  site.base.comptes.inscrire({ courriel: 'a@exemple.fr' });
+  assert.throws(() => site.base.comptes.inscrire({ courriel: 'b@exemple.fr' }), /plus de nouveaux comptes/);
+});
+
+test('la cave existante passe entière au compte administrateur', async (t) => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'mycellar-'));
+  t.after(() => fs.rmSync(dossier, { recursive: true }));
+  const db = new DatabaseSync(path.join(dossier, 'cave.sqlite'));
+  db.exec('CREATE TABLE migrations (nom TEXT PRIMARY KEY, appliquee_le TEXT NOT NULL)');
+  for (const nom of ['001-initial.sql', '002-garde.sql', '003-prix.sql', '004-zones.sql']) {
+    db.exec(fs.readFileSync(path.join(import.meta.dirname, '../server/migrations', nom), 'utf8'));
+    db.prepare("INSERT INTO migrations VALUES (?, 'x')").run(nom);
+  }
+  db.exec(`
+    INSERT INTO bouteilles VALUES (3, 'Un', 'c', 'a', 'r', 'p', 'rouge', 2010, 150, 'Casier', 'note', '3-1.jpg', 'x', 'y', 2020, 2030, 2490, 'Caviste', '2026-01-02');
+    INSERT INTO bouteilles (id, domaine, cree_le, modifie_le) VALUES (7, 'Deux', 'x', 'y'), (9, 'Effacée', 'x', 'y');
+    DELETE FROM bouteilles WHERE id = 9;
+    INSERT INTO mouvements (bouteille_id, type, nombre, date, cree_le) VALUES (3, 'entree', 6, 'd', 'x'), (3, 'sortie', 1, 'd', 'x'), (7, 'entree', 2, 'd', 'x');
+    INSERT INTO zones VALUES (2, 'Fond', 5, 4, 'x');
+    INSERT INTO places VALUES (1, 2, 3, 2, 3);`);
+  const contenu = (base, table) => base.prepare(`SELECT * FROM ${table} ORDER BY id`).all().map(({ compte_id, ...l }) => ({ ...l }));
+  const avant = ['bouteilles', 'mouvements', 'zones', 'places'].map((table) => [table, contenu(db, table)]);
+  db.close();
+
+  const base = ouvrirBase(dossier);
+  const cave = base.cave(base.comptes.administrateur());
+  assert.deepEqual(cave.lister().map((b) => [b.id, b.domaine, b.quantite, b.places.length]), [[7, 'Deux', 2, 0], [3, 'Un', 5, 1]]);
+  assert.equal(cave.creer({ ...VIN, contenance_cl: 75 }).id, 10);
+  cave.supprimer(10);
+  cave.supprimer(7);
+  assert.equal(cave.lister().length, 1);
+  base.fermer();
+
+  const copie = new DatabaseSync(path.join(dossier, 'cave-avant-comptes.sqlite'), { readOnly: true });
+  for (const [table, lignes] of avant) assert.deepEqual(contenu(copie, table), lignes, table);
+  copie.close();
+  const apres = new DatabaseSync(path.join(dossier, 'cave.sqlite'), { readOnly: true });
+  for (const [table, lignes] of avant) {
+    const gardees = lignes.filter((l) => l.id !== 7 && l.bouteille_id !== 7);
+    assert.deepEqual(contenu(apres, table).filter((l) => table !== 'bouteilles' || l.id !== 7), table === 'bouteilles' ? lignes.filter((l) => l.id !== 7) : gardees, table);
+  }
+  apres.close();
+  ouvrirBase(dossier).fermer();
+});
