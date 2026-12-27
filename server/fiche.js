@@ -92,6 +92,10 @@ export const Place = z.object({
   ligne: dimension('Ligne', LIGNES_MAX),
 });
 
+export const Deplacements = z.object({
+  deplacements: z.array(Place.extend({ place: z.int().positive() })).min(1, 'Aucune bouteille à déplacer').max(1000, '1000 bouteilles à la fois au maximum'),
+});
+
 export const Courriel = z.object({
   courriel: z.string('Adresse e-mail invalide').trim().toLowerCase().max(254).pipe(z.email('Adresse e-mail invalide')),
 });

@@ -7,7 +7,7 @@ Site web pour gérer une cave à vin : on photographie une étiquette, la fiche 
 - **Ajout par photo.** La photo de l'étiquette préremplit la fiche (domaine, appellation, millésime, couleur…). Les champs incertains sont signalés, et rien n'est enregistré sans relecture. Sans service de lecture configuré, la fiche se remplit à la main.
 - **Entrées et sorties.** Chaque mouvement est daté, avec un motif facultatif. Le stock en découle.
 - **Conseils de garde.** Chaque bouteille est classée : à boire en priorité, à boire maintenant, à garder ou dépassée. L'estimation part de l'appellation, sinon de la région, sinon de la couleur, et peut être corrigée sur la fiche.
-- **Rangement.** La cave se découpe en zones, et chaque zone en cases (B3 = colonne B, ligne 3).
+- **Rangement.** La cave se découpe en zones, et chaque zone en cases (B3 = colonne B, ligne 3). Une zone s'agrandit ou se réduit après coup ; la réduction est refusée tant qu'une bouteille occupe une case à enlever. Le mode « Déplacer des bouteilles » permet de déplacer ou d'échanger une ou plusieurs bouteilles sur le plan, y compris vers une autre zone.
 - **Valeur de la cave.** Le total additionne les prix saisis, avec leur source et leur date. Un prix de plus de 12 mois est signalé comme à revoir.
 - **Une cave par personne.** Chaque compte ne voit que ses bouteilles. Les inscriptions sont fermées au départ.
 

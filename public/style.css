@@ -143,6 +143,23 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .bouchon.effervescent { background: #cdae45; color: #17211d; }
 .bouchon.moelleux { background: #cf8a1c; color: #17211d; }
 .bouchon.fortifié { background: #59301c; color: #fff; }
+/* Cases qui disparaîtraient avec la taille en cours de saisie. */
+.case.perdue { border: 2px dashed var(--alerte); background: repeating-linear-gradient(45deg, transparent 0 .35rem, light-dark(#a3261f26, #ff9d9433) .35rem .45rem); }
+.case.perdue.courante { border: 3px solid var(--accent); }
+.reglages { padding: 1rem; background: var(--surface); border: 1px solid var(--trait); border-radius: .75rem; }
+.avis ul { margin: 0; padding-left: 1.2rem; max-height: 12rem; overflow: auto; overflow-wrap: anywhere; }
+
+/* Mode déplacement : la hauteur des consignes est réservée pour que le plan ne bouge pas sous le doigt. */
+.consigne { min-height: 4.4rem; }
+.zone-deplacement, .deplacement .erreur, .deplacement .avis { scroll-margin-top: 5rem; }
+.deplacement > .actions { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); }
+.deplacement > .actions button { padding-inline: .8rem; }
+.deplacement .plan { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.deplacement .plan th button { width: 100%; min-width: 2.2rem; min-height: 2.2rem; padding: 0; border-color: transparent; color: var(--accent); }
+.deplacement .case[data-place] { cursor: grab; }
+.case.arrivee { outline: 3px solid var(--accent); outline-offset: 1px; }
+.fantome { position: fixed; z-index: 3; left: 0; top: 0; pointer-events: none; filter: drop-shadow(0 .3rem .4rem #0006); }
+.fantome b { position: absolute; right: -.4rem; top: -.4rem; min-width: 1.4rem; padding: 0 .3rem; border-radius: 1rem; text-align: center; font-size: .85rem; background: var(--accent); color: var(--sur-accent); }
 .saisie-case { display: grid; grid-template-columns: repeat(2, minmax(0, 8.5rem)) auto; justify-content: start; align-items: end; gap: .6rem; }
 .saisie-case input[name=colonne] { text-transform: uppercase; }
 .saisie-case input::placeholder { opacity: .5; }

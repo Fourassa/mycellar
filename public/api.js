@@ -58,6 +58,7 @@ export const api = {
   supprimerZone: (id) => appeler('DELETE', `zones/${id}`),
   ranger: (id, place) => appeler('POST', `bouteilles/${id}/places`, place),
   retirerDeLaCase: (id, place) => appeler('DELETE', `bouteilles/${id}/places/${place}`),
+  changerDeCase: (deplacements) => appeler('POST', 'places/deplacer', { deplacements }),
   envoyerPhoto: (id, photo) => appeler('PUT', `bouteilles/${id}/photo`, photo),
 };
 

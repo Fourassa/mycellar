@@ -48,3 +48,42 @@ export function casesALiberer(bouteille, nombre) {
     aDemander: rangees > 0 && nombre < bouteille.quantite,
   };
 }
+
+/** Places qui n'existeraient plus si la zone prenait cette taille. */
+export const horsTaille = (places, { colonnes, lignes }) => places.filter((p) => p.colonne > colonnes || p.ligne > lignes);
+
+const cle = ({ colonne, ligne }) => `${colonne}-${ligne}`;
+const versCase = (place, zone, { colonne, ligne }) => ({ place: place.id, zone_id: zone.id, colonne, ligne });
+
+/**
+ * Déplace un groupe sans changer sa disposition : la première place choisie va sur `cible`.
+ * `occupees` liste les places de la zone d'arrivée. Lève une Error si une case manque ou est prise.
+ */
+export function deplacerGroupe(choisies, zone, cible, occupees) {
+  const [ancre] = choisies;
+  const prises = new Set(occupees.filter((p) => !choisies.some((c) => c.id === p.id)).map(cle));
+  const deplacements = choisies.map((p) =>
+    versCase(p, zone, { colonne: cible.colonne + p.colonne - ancre.colonne, ligne: cible.ligne + p.ligne - ancre.ligne }));
+  if (deplacements.some((d) => d.colonne < 1 || d.ligne < 1) || horsTaille(deplacements, zone).length) {
+    throw new Error('Le groupe dépasserait de la zone.');
+  }
+  const conflit = deplacements.find((d) => prises.has(cle(d)));
+  if (conflit) throw new Error(`La case ${nomCase(conflit)} est déjà occupée.`);
+  // Deux bouteilles venues de zones différentes peuvent viser la même case.
+  if (new Set(deplacements.map(cle)).size < deplacements.length) throw new Error('Deux bouteilles arriveraient dans la même case.');
+  return deplacements;
+}
+
+/** Range un groupe dans les cases libres, ligne par ligne à partir de `cible`, puis depuis le début de la zone. */
+export function repartirGroupe(choisies, zone, cible, occupees) {
+  const prises = new Set(occupees.filter((p) => !choisies.some((c) => c.id === p.id)).map(cle));
+  const total = zone.colonnes * zone.lignes;
+  const depart = (cible.ligne - 1) * zone.colonnes + cible.colonne - 1;
+  const libres = Array.from({ length: total }, (_, i) => (depart + i) % total)
+    .map((n) => ({ colonne: (n % zone.colonnes) + 1, ligne: Math.floor(n / zone.colonnes) + 1 }))
+    .filter((position) => !prises.has(cle(position)));
+  if (libres.length < choisies.length) throw new Error('Il ne reste pas assez de cases libres dans cette zone.');
+  return choisies.map((p, i) => versCase(p, zone, libres[i]));
+}
+
+export const echanger = ([a, b]) => [versCase(a, { id: b.zone_id }, b), versCase(b, { id: a.zone_id }, a)];

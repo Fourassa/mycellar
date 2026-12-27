@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { correspond } from '../public/shared/bouteille.js';
-import { casesALiberer, decrirePlaces, lireCase, nomCase } from '../public/shared/rangement.js';
+import { casesALiberer, decrirePlaces, deplacerGroupe, horsTaille, lireCase, nomCase, repartirGroupe } from '../public/shared/rangement.js';
 import { ouvrirBase } from '../server/base.js';
 import { demarrer } from './outils.js';
 
@@ -144,4 +144,58 @@ test('une base déjà remplie est migrée sans perte', (t) => {
   const [b] = base.cave({ id: 1, role: 'admin' }).lister();
   assert.deepEqual([b.domaine, b.emplacement, b.notes, b.photo, b.quantite, b.places], ['Ancien', 'Casier 4', 'note', '1-2.jpg', 5, []]);
   base.fermer();
+});
+
+test('un groupe se déplace en gardant sa disposition, sinon il remplit les cases libres', () => {
+  const zone = { id: 1, colonnes: 4, lignes: 3 };
+  const place = (id, colonne, ligne) => ({ id, zone_id: 1, colonne, ligne });
+  const [a, b, c] = [place(1, 1, 1), place(2, 2, 1), place(3, 4, 2)];
+  const cases = (deplacements) => deplacements.map((d) => [d.place, nomCase(d)]);
+
+  assert.deepEqual(cases(deplacerGroupe([a, b], zone, { colonne: 1, ligne: 3 }, [a, b, c])), [[1, 'A3'], [2, 'B3']]);
+  // Un groupe peut glisser d'une case sur lui-même.
+  assert.deepEqual(cases(deplacerGroupe([a, b], zone, { colonne: 2, ligne: 1 }, [a, b, c])), [[1, 'B1'], [2, 'C1']]);
+  assert.throws(() => deplacerGroupe([a, b], zone, { colonne: 3, ligne: 2 }, [a, b, c]), /D2 est déjà occupée/);
+  assert.throws(() => deplacerGroupe([a, b], zone, { colonne: 4, ligne: 3 }, [a, b, c]), /dépasserait/);
+  assert.throws(() => deplacerGroupe([b, a], zone, { colonne: 1, ligne: 2 }, [a, b, c]), /dépasserait/);
+  assert.throws(() => deplacerGroupe([a, { ...a, id: 9, zone_id: 2 }], zone, { colonne: 1, ligne: 2 }, [a]), /même case/);
+
+  assert.deepEqual(cases(repartirGroupe([a, b], zone, { colonne: 3, ligne: 2 }, [a, b, c])), [[1, 'C2'], [2, 'A3']]);
+  assert.deepEqual(cases(repartirGroupe([a, b], zone, { colonne: 4, ligne: 3 }, [a, b, c])), [[1, 'D3'], [2, 'A1']]);
+  assert.throws(() => repartirGroupe([a, b], { id: 2, colonnes: 1, lignes: 1 }, { colonne: 1, ligne: 1 }, []), /pas assez/);
+  assert.deepEqual(horsTaille([a, b, c], { colonnes: 3, lignes: 3 }), [c]);
+});
+
+test('plusieurs bouteilles changent de case d’un coup, avec échange et changement de zone', async (t) => {
+  const { appeler, vin, zone, ranger } = await preparer(t);
+  await ranger(1, 1);
+  await ranger(2, 1);
+  const { corps: { places: [a, b, c] } } = await ranger(3, 1);
+  const { corps: garage } = await appeler('POST', '/api/zones', { nom: 'Garage', colonnes: 2, lignes: 2 });
+  const deplacer = (...liste) => appeler('POST', '/api/places/deplacer', {
+    deplacements: liste.map(([place, zone_id, colonne, ligne]) => ({ place, zone_id, colonne, ligne })),
+  });
+  const rangement = async () => {
+    const { quantite, places } = (await appeler('GET', `/api/bouteilles/${vin.id}`)).corps;
+    assert.equal(quantite, 3);
+    return Object.fromEntries(places.map((p) => [p.id, `${p.zone} ${nomCase(p)}`]));
+  };
+  const depart = await rangement();
+
+  // Un seul déplacement impossible annule tout le lot.
+  for (const [statut, ...lot] of [
+    [409, [a.id, zone.id, 4, 4], [b.id, zone.id, 3, 1]],
+    [409, [a.id, zone.id, 4, 4], [b.id, zone.id, 4, 4]],
+    [400, [a.id, zone.id, 4, 4], [b.id, zone.id, 5, 1]],
+    [400, [a.id, zone.id, 4, 4], [a.id, zone.id, 4, 5]],
+    [404, [a.id, zone.id, 4, 4], [b.id, 999, 1, 1]],
+    [409, [a.id, zone.id, 4, 4], [999, zone.id, 1, 2]],
+    [400],
+  ]) {
+    assert.equal((await deplacer(...lot)).statut, statut);
+    assert.deepEqual(await rangement(), depart);
+  }
+
+  assert.equal((await deplacer([a.id, zone.id, 2, 1], [b.id, zone.id, 1, 1], [c.id, garage.id, 2, 2])).statut, 200);
+  assert.deepEqual(await rangement(), { [a.id]: 'Cave du fond B1', [b.id]: 'Cave du fond A1', [c.id]: 'Garage B2' });
 });
