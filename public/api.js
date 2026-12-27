@@ -1,0 +1,45 @@
+export class ErreurApi extends Error {
+  constructor(statut, message, champ) {
+    super(message);
+    this.statut = statut;
+    this.champ = champ;
+  }
+}
+
+async function appeler(methode, chemin, contenu) {
+  const binaire = contenu instanceof Blob;
+  let reponse;
+  try {
+    reponse = await fetch(`api/${chemin}`, {
+      method: methode,
+      headers: contenu === undefined ? {} : { 'Content-Type': binaire ? contenu.type : 'application/json' },
+      body: contenu === undefined || binaire ? contenu : JSON.stringify(contenu),
+    });
+  } catch {
+    throw new ErreurApi(0, 'Serveur injoignable. Vérifiez la connexion.');
+  }
+  const donnees = await reponse.json().catch(() => null);
+  if (!reponse.ok) {
+    if (reponse.status === 401 && chemin !== 'session') dispatchEvent(new Event('session-expiree'));
+    throw new ErreurApi(reponse.status, donnees?.erreur ?? 'Erreur du serveur', donnees?.champ);
+  }
+  return donnees;
+}
+
+export const api = {
+  connecter: (mot_de_passe) => appeler('POST', 'session', { mot_de_passe }),
+  deconnecter: () => appeler('DELETE', 'session'),
+  config: () => appeler('GET', 'config'),
+  lireEtiquette: (photo) => appeler('POST', 'etiquettes', photo),
+  lister: () => appeler('GET', 'bouteilles'),
+  lire: (id) => appeler('GET', `bouteilles/${id}`),
+  creer: (fiche) => appeler('POST', 'bouteilles', fiche),
+  modifier: (id, fiche) => appeler('PUT', `bouteilles/${id}`, fiche),
+  supprimer: (id) => appeler('DELETE', `bouteilles/${id}`),
+  mouvements: (id) => appeler('GET', `bouteilles/${id}/mouvements`),
+  deplacer: (id, mouvement) => appeler('POST', `bouteilles/${id}/mouvements`, mouvement),
+  envoyerPhoto: (id, photo) => appeler('PUT', `bouteilles/${id}/photo`, photo),
+};
+
+// Le nom de la photo change à chaque envoi : il sert à ne pas réafficher une ancienne image.
+export const urlPhoto = (b) => `api/bouteilles/${b.id}/photo?v=${encodeURIComponent(b.photo)}`;
