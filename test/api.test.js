@@ -57,6 +57,19 @@ test('une fiche invalide est refusée avec le champ en cause', async (t) => {
   }
 });
 
+test('les dates de garde se saisissent, s’effacent et doivent se suivre', async (t) => {
+  const { appeler, connecter } = await demarrer(t);
+  await connecter();
+  const { corps: creee } = await appeler('POST', '/api/bouteilles', { ...VIN, garde_debut: 2025 });
+  assert.deepEqual([creee.garde_debut, creee.garde_fin], [2025, null]);
+
+  const modifier = (fiche) => appeler('PUT', `/api/bouteilles/${creee.id}`, { ...VIN, ...fiche });
+  assert.equal((await modifier({ garde_debut: 2025, garde_fin: 2035 })).corps.garde_fin, 2035);
+  const inversees = await modifier({ garde_debut: 2035, garde_fin: 2025 });
+  assert.deepEqual([inversees.statut, inversees.corps.champ], [400, 'garde_fin']);
+  assert.equal((await modifier({})).corps.garde_debut, null);
+});
+
 test('les entrées et sorties tiennent le stock, qui ne devient jamais négatif', async (t) => {
   const { appeler, connecter } = await demarrer(t);
   await connecter();

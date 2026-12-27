@@ -17,6 +17,7 @@ export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = f
       h('input', { name: nom, value: fiche[nom] ?? '', autocomplete: 'off', ...attributs }),
       h('small', {}, 'À vérifier'));
   };
+  const annee = { type: 'number', inputMode: 'numeric', min: 1800, max: 2200 };
   const couleur = h('select', { name: 'couleur' },
     h('option', { value: '' }, 'Non précisée'),
     COULEURS.map((c) => h('option', { value: c }, c[0].toUpperCase() + c.slice(1))));
@@ -43,6 +44,8 @@ export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = f
     champ('contenance_cl', 'Contenance (cl)', {
       type: 'number', inputMode: 'decimal', min: 1, max: 3000, step: 'any', required: true, value: fiche.contenance_cl ?? 75,
     }),
+    champ('garde_debut', 'À boire à partir de', { ...annee, placeholder: 'Estimation' }),
+    champ('garde_fin', "À boire jusqu'en", { ...annee, placeholder: 'Estimation' }),
     champ('emplacement', 'Emplacement', { maxLength: 200, placeholder: 'Casier, étagère' }),
     premiereEntree && champ('quantite', 'Nombre de bouteilles', {
       type: 'number', inputMode: 'numeric', min: 1, max: 10000, required: true, value: 1,

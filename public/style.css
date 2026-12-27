@@ -69,7 +69,7 @@ form { display: grid; gap: 1.25rem; }
 .filtres { display: grid; gap: .6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .filtres input { grid-column: 1 / -1; }
 @media (min-width: 40rem) {
-  .filtres { grid-template-columns: 1fr 12rem 12rem; }
+  .filtres { grid-template-columns: 1fr repeat(3, 10.5rem); }
   .filtres input { grid-column: auto; }
   .champs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .avec-photo { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: 2rem; align-items: start; }
@@ -87,6 +87,12 @@ form { display: grid; gap: 1.25rem; }
 .vignette { flex: none; width: 3rem; height: 3.75rem; border-radius: .35rem; object-fit: cover; background: var(--fond); }
 .quantite { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 2ch; text-align: right; }
 .epuise { opacity: .6; }
+
+/* Le statut est toujours écrit : la couleur ne fait que le souligner. */
+.garde { justify-self: start; margin-top: .2rem; padding: .05rem .5rem; font-size: .85rem; border: 1px solid var(--trait); border-radius: .35rem; }
+.garde.a_boire { border-color: var(--accent); color: var(--accent); }
+.garde.prioritaire { border-color: var(--averifier-trait); background: var(--averifier); font-weight: 600; }
+.garde.depassee { border-color: var(--alerte); color: var(--alerte); }
 
 /* La teinte du vin sert de repère dans toute l'application. */
 .teinte { flex: none; width: .5rem; height: 3.75rem; border-radius: .25rem; background: var(--trait); }
