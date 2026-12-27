@@ -1,3 +1,5 @@
+import { decrirePlaces } from './rangement.js';
+
 export const COULEURS = ['rouge', 'blanc', 'rosé', 'effervescent', 'moelleux', 'fortifié'];
 
 const normaliser = (texte) =>
@@ -6,7 +8,8 @@ const normaliser = (texte) =>
 /** Vrai si tous les mots cherchés se trouvent dans la fiche, sans tenir compte des accents. */
 export function correspond(bouteille, recherche) {
   const { domaine, cuvee, appellation, region, pays, couleur, millesime, emplacement } = bouteille;
-  const contenu = normaliser([domaine, cuvee, appellation, region, pays, couleur, millesime, emplacement].join(' '));
+  const rangement = decrirePlaces({ places: bouteille.places ?? [] });
+  const contenu = normaliser([domaine, cuvee, appellation, region, pays, couleur, millesime, emplacement, rangement].join(' '));
   return normaliser(recherche).split(' ').every((mot) => contenu.includes(mot));
 }
 

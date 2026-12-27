@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ZodError } from 'zod';
 import { DUREE_SESSION } from './acces.js';
 import { ErreurApi } from './erreurs.js';
-import { Fiche, Mouvement, NouvelleFiche } from './fiche.js';
+import { Fiche, Mouvement, NouvelleFiche, Place, Zone } from './fiche.js';
 import { reconnaitre, TAILLE_MAX, typeDuFichier } from './image.js';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
@@ -49,6 +49,12 @@ export function creerApp({ base, acces, lireEtiquette }) {
       res.setHeader('Content-Type', typeDuFichier(nom));
       res.end(octets);
     }],
+    ['POST', /^\/api\/bouteilles\/(\d+)\/places$/, async ({ req, id }) => base.ranger(id, Place.parse(await corpsJson(req)))],
+    ['DELETE', /^\/api\/bouteilles\/(\d+)\/places\/(\d+)$/, ({ id, sousId }) => base.retirerDeLaCase(id, sousId)],
+    ['GET', /^\/api\/zones$/, () => base.listerZones()],
+    ['POST', /^\/api\/zones$/, async ({ req }) => base.creerZone(Zone.parse(await corpsJson(req)))],
+    ['PUT', /^\/api\/zones\/(\d+)$/, async ({ req, id }) => base.modifierZone(id, Zone.parse(await corpsJson(req)))],
+    ['DELETE', /^\/api\/zones\/(\d+)$/, ({ id }) => base.supprimerZone(id)],
   ];
 
   async function traiterApi(req, res, chemin) {
@@ -58,8 +64,8 @@ export function creerApp({ base, acces, lireEtiquette }) {
     const candidates = routes.filter(([, motif]) => motif.test(chemin));
     const route = candidates.find(([methode]) => methode === req.method);
     if (!route) throw new ErreurApi(candidates.length ? 405 : 404, 'Adresse inconnue');
-    const id = Number(route[1].exec(chemin)[1]);
-    const resultat = await route[2]({ req, res, id });
+    const [id, sousId] = route[1].exec(chemin).slice(1).map(Number);
+    const resultat = await route[2]({ req, res, id, sousId });
     if (!res.writableEnded) json(res, 200, resultat ?? null);
   }
 

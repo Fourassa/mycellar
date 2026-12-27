@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PRIX_MAX_CENTIMES } from '../public/shared/prix.js';
+import { COLONNES_MAX, LIGNES_MAX } from '../public/shared/rangement.js';
 
 export const COULEURS = ['rouge', 'blanc', 'rosé', 'effervescent', 'moelleux', 'fortifié'];
 
@@ -74,4 +75,19 @@ export const Mouvement = z.object({
   nombre,
   date: date.optional(),
   motif: texte(200),
+  places: z.array(z.int().positive()).max(10000).optional(),
+});
+
+const dimension = (nom, max) => z.int(`${nom} : nombre entier attendu`).min(1, `${nom} : au moins 1`).max(max, `${nom} : ${max} au maximum`);
+
+export const Zone = z.object({
+  nom: z.string('Le nom est obligatoire').trim().min(1, 'Le nom est obligatoire').max(60, '60 caractères maximum'),
+  colonnes: dimension('Colonnes', COLONNES_MAX),
+  lignes: dimension('Lignes', LIGNES_MAX),
+});
+
+export const Place = z.object({
+  zone_id: z.int('Zone inconnue').positive('Zone inconnue'),
+  colonne: dimension('Colonne', COLONNES_MAX),
+  ligne: dimension('Ligne', LIGNES_MAX),
 });
