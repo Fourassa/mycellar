@@ -1,7 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import crypto from 'node:crypto';
-import { setTimeout as attendre } from 'node:timers/promises';
 import { z } from 'zod';
 import { garderChampsDuType, TYPES } from '../public/shared/types.js';
 import { ErreurApi } from './erreurs.js';
@@ -75,13 +74,15 @@ export function avecMemoire(lire, taille = 200) {
   };
 }
 
-/** Lecture par Cloudflare Workers AI, avec son API compatible OpenAI. */
+/** Lecture par Cloudflare Workers AI, avec son API compatible OpenAI. `secours` prend le relais si `modele` est saturé ou trop lent. */
 export function creerLecteurCloudflare({
   compte,
   jeton,
   modele = '@cf/google/gemma-4-26b-a4b-it',
   baseURL = 'https://api.cloudflare.com/client/v4',
-  attentes = [2000, 5000],
+  secours = '@cf/qwen/qwen3.8-27b',
+  // Le navigateur attend : moins d'une minute en tout.
+  delais = [25_000, 30_000],
 }) {
   const url = `${baseURL}/accounts/${encodeURIComponent(compte)}/ai/v1/chat/completions`;
   // Les bornes ajoutées par zod aux entiers n'apportent rien au modèle.
@@ -92,12 +93,13 @@ export function creerLecteurCloudflare({
     },
   });
 
-  return async function lireEtiquette(octets, type) {
-    const requete = {
+  async function demander(octets, type, { model, delai, rejectIfBusy }) {
+    const reponse = await fetch(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${jeton}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: modele,
+        model,
+        options: { rejectIfBusy },
         // Une fiche tient en 300 tokens environ : le plafond évite qu'une réponse qui dérape use le quota.
         max_completion_tokens: 800,
         temperature: 0,
@@ -114,23 +116,37 @@ export function creerLecteurCloudflare({
         ],
         response_format: { type: 'json_schema', json_schema: { name: 'etiquette', schema, strict: true } },
       }),
-      // Pour tous les essais ensemble : le navigateur attend.
-      signal: AbortSignal.timeout(60_000),
-    };
-    let reponse;
-    let corps;
-    try {
-      for (let essai = 0; ; essai++) {
-        reponse = await fetch(url, requete);
-        corps = await reponse.text();
-        if (essai >= attentes.length || !estSature(reponse.status, corps)) break;
-        await attendre(attentes[essai], undefined, { signal: requete.signal });
+      signal: AbortSignal.timeout(delai),
+    });
+    return { statut: reponse.status, corps: await reponse.text() };
+  }
+
+  return async function lireEtiquette(octets, type) {
+    // Sans rejectIfBusy, Cloudflare met la demande en file d'attente sans prévenir.
+    // https://developers.cloudflare.com/workers-ai/features/reject-if-busy/
+    const essais = [
+      { model: modele, delai: delais[0], rejectIfBusy: true },
+      { model: secours, delai: delais[1], rejectIfBusy: false },
+    ];
+    let recue;
+    for (const essai of essais) {
+      const debut = Date.now();
+      try {
+        recue = await demander(octets, type, essai);
+      } catch (erreur) {
+        recue = { panne: erreur };
       }
-    } catch (erreur) {
-      console.error("Échec de la lecture d'étiquette :", erreur.message);
-      throw new ErreurApi(503, 'Le service de lecture est injoignable. Remplissez la fiche à la main.');
+      console.log(`Lecture d'étiquette, ${essai.model} : ${recue.statut ?? recue.panne.name} en ${Date.now() - debut} ms`);
+      if (!recue.panne && !estSature(recue.statut, recue.corps) && recue.statut < 500) break;
     }
-    if (!reponse.ok) throw traduireCloudflare(reponse.status, corps);
+    const { panne, statut, corps } = recue;
+    if (panne) {
+      console.error("Échec de la lecture d'étiquette :", panne.message);
+      throw new ErreurApi(503, panne.name === 'TimeoutError'
+        ? "Cloudflare n'a pas répondu à temps. Relancez la lecture ou remplissez la fiche à la main."
+        : 'Le service de lecture est injoignable. Remplissez la fiche à la main.');
+    }
+    if (statut !== 200) throw traduireCloudflare(statut, corps);
 
     noterConsommation(corps);
     const lecture = extraire(corps);

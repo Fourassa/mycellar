@@ -73,7 +73,7 @@ export async function fausseApi(t, repondre) {
     for await (const m of req) morceaux.push(m);
     const requete = { chemin: req.url, entetes: req.headers, corps: JSON.parse(Buffer.concat(morceaux)) };
     recues.push(requete);
-    const { statut = 200, corps } = repondre(requete);
+    const { statut = 200, corps } = await repondre(requete);
     res.writeHead(statut, { 'Content-Type': 'application/json' }).end(JSON.stringify(corps));
   });
   const url = await ecouter(serveur);
