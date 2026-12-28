@@ -175,7 +175,7 @@ dialog::backdrop { background: #0008; }
 .option { display: flex; align-items: center; gap: .7rem; min-height: 2.75rem; font-size: 1rem; }
 .option input { flex: none; width: 1.25rem; min-height: 0; height: 1.25rem; }
 .choix-bouteille { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
-.choix-bouteille button { width: 100%; justify-content: flex-start; text-align: left; gap: .75rem; }
+.choix-bouteille :is(button, .bouton) { width: 100%; justify-content: flex-start; text-align: left; gap: .75rem; }
 .choix-bouteille .teinte { height: 2.5rem; }
 .choix-bouteille .texte { display: grid; min-width: 0; overflow-wrap: anywhere; }
 
@@ -195,6 +195,17 @@ form.compact .champs { display: none; }
 .lecture dd { font-weight: 600; }
 .lecture .douteux { justify-self: start; padding: 0 .4rem; background: var(--averifier); border-radius: .25rem; }
 .lecture small { font-weight: 400; }
+
+/* Fusion de deux fiches : chaque désaccord se tranche entre deux valeurs. */
+.candidate { display: grid; gap: .6rem; padding-top: .6rem; border-top: 1px solid var(--averifier-trait); }
+.rappel .texte { display: grid; }
+.rappel .teinte { flex: none; }
+.desaccord { min-width: 0; margin: 0; padding: .4rem .9rem; border: 1px solid var(--trait); border-radius: .5rem; background: var(--surface); }
+.desaccord legend { padding: 0 .3rem; color: var(--discret); font-size: .9rem; }
+.desaccord span { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.photos-desaccord .desaccord { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
+.photos-desaccord .option { display: grid; justify-items: center; align-content: start; }
+.photos-desaccord .photo { max-height: 14rem; }
 
 #message {
   position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem);

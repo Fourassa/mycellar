@@ -8,7 +8,7 @@ import { DUREE_SESSION, LECTURES_PAR_JOUR } from './comptes.js';
 import { DUREE_INSCRIPTION, DUREE_OAUTH } from './connexion.js';
 import { ErreurApi } from './erreurs.js';
 import { avecMemoire } from './etiquette.js';
-import { Code, Courriel, Deplacements, Fiche, Mouvement, NouvelleFiche, Place, Rangement, Reglages, Zone } from './fiche.js';
+import { Code, Courriel, Deplacements, Fiche, Fusion, Mouvement, NouvelleFiche, Place, Rangement, Reglages, Zone } from './fiche.js';
 import { reconnaitre, TAILLE_MAX, typeDuFichier } from './image.js';
 import { INFORMATIONS_PROPOSEES } from './informations.js';
 import { pdfListe, pdfPlan } from './pdf.js';
@@ -62,11 +62,7 @@ export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel =
         const octets = await corps(req, TAILLE_MAX);
         return cave.enregistrerPhoto(id, face, octets, reconnaitre(octets).extension);
       }],
-      ['GET', motif, ({ res, cave, id }) => {
-        const { nom, octets } = cave.lirePhoto(id, face);
-        res.setHeader('Content-Type', typeDuFichier(nom));
-        res.end(octets);
-      }],
+      ['GET', motif, ({ res, cave, id }) => envoyerPhoto(res, cave.lirePhoto(id, face))],
     ];
   });
 
@@ -182,7 +178,9 @@ export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel =
     ['GET', /^\/api\/bouteilles\/(\d+)\/mouvements$/, ({ cave, id }) => cave.listerMouvements(id)],
     ['POST', /^\/api\/bouteilles\/(\d+)\/mouvements$/, async ({ req, cave, id }) =>
       cave.ajouterMouvement(id, Mouvement.parse(await corpsJson(req)))],
+    ['POST', /^\/api\/bouteilles\/(\d+)\/fusion$/, async ({ req, cave, id }) => cave.fusionner(id, Fusion.parse(await corpsJson(req)))],
     ...routesPhotos,
+    ['GET', /^\/api\/bouteilles\/(\d+)\/photos\/(\d+)$/, ({ res, cave, id, sousId }) => envoyerPhoto(res, cave.lirePhotoGardee(id, sousId))],
     ['POST', /^\/api\/bouteilles\/(\d+)\/places$/, async ({ req, cave, id }) => cave.ranger(id, Place.parse(await corpsJson(req)))],
     ['POST', /^\/api\/bouteilles\/(\d+)\/rangement$/, async ({ req, cave, id }) =>
       cave.entrerEtRanger(id, Rangement.parse(await corpsJson(req)))],
@@ -246,6 +244,11 @@ function repondreErreur(res, erreur) {
 function json(res, statut, donnees) {
   res.writeHead(statut, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(donnees));
+}
+
+function envoyerPhoto(res, { nom, octets }) {
+  res.setHeader('Content-Type', typeDuFichier(nom));
+  res.end(octets);
 }
 
 /** Affiché dans le navigateur, qui propose ensuite de l'imprimer ou de l'enregistrer sous ce nom. */

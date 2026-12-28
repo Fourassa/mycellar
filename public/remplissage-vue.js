@@ -3,13 +3,15 @@ import { nombreBouteilles } from './attente-vue.js';
 import { cameraPossible, creerCamera } from './camera.js';
 import { annoncer, h, occuper } from './dom.js';
 import { aujourdhui, formulaireFiche, garderSaisie } from './formulaire.js';
+import { completerFiche, proposerRegroupement } from './fusion-vue.js';
 import { boutonFichier, preparerPhoto } from './photo.js';
 import { alerte, nomVin, planZone, remplacer } from './plan-zone.js';
 import { boutonAnnuler, dialogueLibre, dialoguer } from './rangement-vue.js';
 import * as attente from './remplissage-file.js';
-import { contenance, decrireAge, decrireDegre, manqueSurEtiquette, pluriel, trouverIdentique } from './shared/bouteille.js';
+import { contenance, decrireAge, decrireDegre, manqueSurEtiquette, pluriel } from './shared/bouteille.js';
 import { cle, nomCase, nombreARanger } from './shared/rangement.js';
 import { prochaineCase, repartirEntrees, SENS } from './shared/remplissage.js';
+import { rapprocher } from './shared/ressemblance.js';
 import { estVin, TYPES } from './shared/types.js';
 
 const nomsCases = (cases) => cases.map(nomCase).join(', ');
@@ -526,28 +528,25 @@ export async function vueVerifier(id) {
     const places = trierCases(groupe.cases).libres.map((c) => ({ zone_id: zoneId, ...c }));
     const date = aujourdhui();
     const creer = () => api.creer({ ...donnees, quantite: nombre, date, places });
-    const identique = trouverIdentique(bouteilles, donnees);
-    if (!identique) return conclure(groupe, donnees, creer);
+    const rapprochement = rapprocher(bouteilles, donnees);
+    if (!rapprochement.candidates.length) return conclure(groupe, donnees, creer);
 
-    const erreur = alerte();
-    const bouton = (texte, classe, action) => {
-      const b = h('button', { type: 'button', className: classe, onclick: () => occuper(b, erreur, () => conclure(groupe, donnees, action)) }, texte);
-      return b;
-    };
-    const { dejaNotees, entrees } = repartirEntrees(nombreARanger(identique), places.length);
-    const ajouter = () => api.entrerEtRanger(identique.id, { entrees: nombre, date, places });
-    const ranger = () => api.entrerEtRanger(identique.id, { entrees: entrees + nombre - places.length, date, places });
-    formulaire.querySelector('.avis')?.remove();
-    const avis = h('div', { className: 'avis' },
-      h('p', {}, `Cette bouteille a déjà une fiche, avec ${pluriel(identique.quantite, 'bouteille')} en cave${dejaNotees ? `, dont ${nombreARanger(identique)} à ranger` : ''}.`),
-      h('div', { className: 'actions' },
-        dejaNotees > 0 && bouton(entrees ? `En ranger ${dejaNotees}, en ajouter ${entrees}` : `Ranger ${dejaNotees > 1 ? `ces ${dejaNotees} bouteilles` : 'cette bouteille'} déjà en cave`, 'principal', ranger),
-        bouton(`Ajouter ${pluriel(nombre, 'bouteille')} à cette fiche`, dejaNotees ? '' : 'principal', ajouter),
-        bouton('Créer une fiche séparée', '', creer)),
-      erreur);
-    formulaire.addEventListener('input', () => avis.remove(), { once: true });
-    formulaire.append(avis);
-    avis.scrollIntoView({ block: 'nearest' });
+    const versFiche = (b, entrees) => () => conclure(groupe, donnees, async () => {
+      await completerFiche(b, donnees);
+      return api.entrerEtRanger(b.id, { entrees, date, places });
+    });
+    proposerRegroupement(formulaire, rapprochement, {
+      actions: (b) => {
+        const { dejaNotees, entrees } = repartirEntrees(nombreARanger(b), places.length);
+        return [
+          dejaNotees > 0 && [
+            entrees ? `En ranger ${dejaNotees}, en ajouter ${entrees}` : `Ranger ${dejaNotees > 1 ? `ces ${dejaNotees} bouteilles` : 'cette bouteille'} déjà en cave`,
+            versFiche(b, entrees + nombre - places.length)],
+          [`Ajouter ${pluriel(nombre, 'bouteille')} à cette fiche`, versFiche(b, nombre)],
+        ].filter(Boolean);
+      },
+      creer: () => conclure(groupe, donnees, creer),
+    });
   }
 
   async function conclure(groupe, donnees, action) {
@@ -583,7 +582,7 @@ export async function vueVerifier(id) {
     const ids = new Set([...groupe.cases].map((c) => occupants.get(cle(c))?.id));
     const [seul] = ids;
     const b = !libres.length && ids.size === 1 && bouteilles.find((autre) => autre.id === seul);
-    return b && trouverIdentique([b], donnees);
+    return b && rapprocher([b], donnees).candidates[0];
   }
 
   function surChangement() {
