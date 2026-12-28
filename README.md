@@ -12,6 +12,7 @@ Site web pour gérer une cave à vin, avec une place pour les whiskys, rhums et 
 - **Remplissage d'une zone en photos.** Le site demande une case après l'autre (A1, B1, C1…) : on photographie, on répète la même bouteille ou on passe. Les étiquettes sont lues pendant qu'on continue, et les fiches se vérifient ensuite, une par une. En attendant, les photos restent sur l'appareil : le remplissage peut s'interrompre et reprendre sur ce même appareil. La caméra intégrée à la page demande une adresse en `https` ([règle des navigateurs](https://developer.mozilla.org/docs/Web/API/MediaDevices/getUserMedia)) ; sinon, le site ouvre l'appareil photo du téléphone.
 - **Impression en PDF.** Le plan des zones montre chaque bouteille dans sa case, puis donne par ordre alphabétique les cases où la trouver. La liste reprend toutes les bouteilles en cave, avec quantité, conseil de garde, rangement et prix estimé.
 - **Valeur de la cave.** Le total additionne les prix saisis, avec leur source et leur date. Un prix de plus de 12 mois est signalé comme à revoir.
+- **Sur téléphone.** Le menu se place en bas de l'écran, les filtres de la liste se replient derrière un bouton et les plans se touchent au doigt.
 - **Une cave par personne.** Chaque compte ne voit que ses bouteilles. Les inscriptions sont fermées au départ.
 
 À savoir :

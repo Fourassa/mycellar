@@ -123,7 +123,7 @@ export async function vueBienvenue() {
 export async function vueInformations() {
   const { texte } = await api.informations();
   return [
-    h('p', {}, h('a', { href: '#/' }, 'Retour')),
+    h('p', { className: 'retour' }, h('a', { href: '#/' }, 'Retour')),
     h('h1', {}, 'Vos données sur ce site'),
     h('p', { className: 'texte-long' }, texte ?? 'Ce texte n’est pas encore publié.'),
   ];
