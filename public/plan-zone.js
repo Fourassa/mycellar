@@ -1,9 +1,8 @@
 import { h, occuper } from './dom.js';
-import { lettreColonne, lireCase, nomCase } from './shared/rangement.js';
+import { cle, lettreColonne, lireCase, nomCase } from './shared/rangement.js';
 
 export const alerte = () => h('p', { className: 'erreur', role: 'alert' });
 export const nomVin = (b) => [b.domaine, b.cuvee, b.millesime].filter(Boolean).join(' ');
-const cle = ({ colonne, ligne }) => `${colonne}-${ligne}`;
 export const lireCle = (texte) => {
   const [colonne, ligne] = texte.split('-').map(Number);
   return { colonne, ligne };
@@ -12,9 +11,10 @@ export const lireCle = (texte) => {
 /**
  * Plan d'une zone : une grille de cases cliquables et la saisie de la colonne et de la ligne.
  * `surCase({ colonne, ligne }, occupant)` reçoit la case choisie, quel que soit le moyen.
+ * `marques` associe à une case libre `{ classe, texte }` pour la signaler.
  * Avec `choisies` (identifiants de places) et `surEntete`, le plan sert à choisir plusieurs bouteilles.
  */
-export function planZone({ zone, bouteilles, courante = null, libelle, surCase, choisies = null, surEntete = null }) {
+export function planZone({ zone, bouteilles, courante = null, libelle, surCase, choisies = null, surEntete = null, marques = new Map() }) {
   const occupants = new Map();
   for (const bouteille of bouteilles) {
     for (const place of bouteille.places) if (place.zone_id === zone.id) occupants.set(cle(place), { bouteille, place });
@@ -25,10 +25,11 @@ export function planZone({ zone, bouteilles, courante = null, libelle, surCase, 
     const occupant = occupants.get(cle(position));
     const b = occupant?.bouteille;
     const choisie = Boolean(occupant && choisies?.includes(occupant.place.id));
-    const texte = `${nomCase(position)}, ${b ? nomVin(b) : 'libre'}`;
+    const marque = marques.get(cle(position));
+    const texte = `${nomCase(position)}, ${marque?.texte ?? (b ? nomVin(b) : 'libre')}`;
     return h('td', {}, h('button', {
       type: 'button',
-      className: `case${choisie || (b && b.id === courante) ? ' courante' : ''}`,
+      className: `case${choisie || (b && b.id === courante) ? ' courante' : ''}${marque ? ` ${marque.classe}` : ''}`,
       title: texte, 'aria-label': texte, 'data-case': cle(position), 'data-place': occupant?.place.id,
       'aria-pressed': choisies && b ? String(choisie) : null,
       onclick: ({ currentTarget }) => {

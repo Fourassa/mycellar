@@ -1,4 +1,5 @@
 import { api, URL_PLAN } from './api.js';
+import { avisAttente } from './attente-vue.js';
 import { modeDeplacement } from './deplacement-vue.js';
 import { annoncer, h, lienPdf, occuper } from './dom.js';
 import { aujourdhui, lireFormulaire } from './formulaire.js';
@@ -12,7 +13,7 @@ import {
 let derniereZone = null;
 
 /** Ouvre une boîte de dialogue ; elle rend la valeur passée à `fermer`, ou null si on la quitte. */
-function dialoguer(titre, construire) {
+export function dialoguer(titre, construire) {
   return new Promise((resoudre) => {
     let resultat = null;
     const boite = h('dialog', { 'aria-label': titre, onclose: () => { boite.remove(); resoudre(resultat); } });
@@ -25,7 +26,7 @@ function dialoguer(titre, construire) {
   });
 }
 
-const boutonAnnuler = (fermer) => h('button', { type: 'button', onclick: () => fermer() }, 'Annuler');
+export const boutonAnnuler = (fermer) => h('button', { type: 'button', onclick: () => fermer() }, 'Annuler');
 
 /** Demande les cases à libérer si nécessaire. Rend leurs identifiants, ou null si l'utilisateur renonce. */
 function choisirCases(b, nombre) {
@@ -150,6 +151,7 @@ export async function vueZones() {
   const reste = bouteilles.reduce((somme, b) => somme + nombreARanger(b), 0);
   return [
     h('h1', {}, 'Zones de la cave'),
+    avisAttente(),
     zones.length > 0 && h('ul', { className: 'inventaire' }, zones.map((z) => h('li', {},
       h('a', { href: `#/zone/${z.id}` }, h('span', { className: 'texte' },
         h('strong', {}, z.nom), h('span', { className: 'discret' }, occupation(z))))))),
@@ -177,6 +179,7 @@ export async function vueZone(id) {
   const consultation = h('div', { className: 'bloc' });
   const deplacement = h('div', { className: 'zone-deplacement' });
   const boutonDeplacer = h('button', { onclick: () => deplacer() }, 'Déplacer des bouteilles');
+  const lienRemplir = h('a', { className: 'bouton principal', href: `#/zone/${id}/remplir` }, 'Remplir en photos');
   const boutonReglages = h('button', { 'aria-expanded': 'false', onclick: () => montrerReglages(reglages.hidden) }, 'Renommer ou redimensionner');
   let zone;
   let zones;
@@ -252,6 +255,7 @@ export async function vueZone(id) {
     titre.textContent = zone.nom;
     compte.textContent = occupation(zone);
     boutonDeplacer.disabled = !zone.occupees;
+    lienRemplir.hidden = zone.occupees === zone.lignes * zone.colonnes;
     remplacer(plan, planZone({
       zone, bouteilles, libelle: 'Ouvrir la case',
       surCase: async (position, occupant) => {
@@ -266,15 +270,16 @@ export async function vueZone(id) {
 
   await actualiser();
   consultation.append(
-    h('div', { className: 'actions' }, boutonDeplacer, boutonReglages),
+    h('div', { className: 'actions' }, lienRemplir, boutonDeplacer, boutonReglages),
     reglages,
     h('p', { className: 'discret' }, 'Touchez une case libre pour y ranger une bouteille, ou une case occupée pour voir ce qu’elle contient.'),
     plan);
   return [
     h('p', {}, h('a', { href: '#/zones' }, 'Toutes les zones')),
     h('div', {}, titre, compte),
+    avisAttente(zone.id),
     consultation, deplacement,
-  ];
+  ].filter(Boolean);
 }
 
 function dialogueOccupee(position, { bouteille: b, place }) {
@@ -302,7 +307,7 @@ function dialogueOccupee(position, { bouteille: b, place }) {
   });
 }
 
-function dialogueLibre(zone, position, bouteilles) {
+export function dialogueLibre(zone, position, bouteilles) {
   const aRanger = bouteilles.filter((b) => nombreARanger(b) > 0);
   return dialoguer(`Ranger en ${nomCase(position)}`, (fermer) => {
     if (!aRanger.length) {
