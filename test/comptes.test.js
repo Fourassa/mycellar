@@ -141,9 +141,11 @@ test('les limites s’appliquent aux membres, pas à l’administrateur', async 
   assert.equal((await alice.appeler('PUT', `/api/bouteilles/${id}/photo`, JPEG)).statut, 200);
 
   await site.connecter();
-  for (let i = 0; i < LECTURES_PAR_JOUR.compte; i++) assert.equal((await alice.appeler('POST', '/api/etiquettes', JPEG)).statut, 200);
-  assert.equal((await alice.appeler('POST', '/api/etiquettes', JPEG)).statut, 429);
-  for (let i = 0; i <= LECTURES_PAR_JOUR.compte; i++) assert.equal((await site.appeler('POST', '/api/etiquettes', JPEG)).statut, 200);
+  const photo = (n) => Buffer.concat([JPEG, Buffer.from([n])]);
+  for (let i = 0; i < LECTURES_PAR_JOUR.compte; i++) assert.equal((await alice.appeler('POST', '/api/etiquettes', photo(i))).statut, 200);
+  assert.equal((await alice.appeler('POST', '/api/etiquettes', photo(100))).statut, 429);
+  assert.equal((await alice.appeler('POST', '/api/etiquettes', photo(0))).statut, 200);
+  for (let i = 0; i <= LECTURES_PAR_JOUR.compte; i++) assert.equal((await site.appeler('POST', '/api/etiquettes', photo(100 + i))).statut, 200);
 });
 
 test('les membres se partagent un plafond de lectures, même après une suppression de compte', async (t) => {

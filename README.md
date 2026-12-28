@@ -62,8 +62,10 @@ Après une modification de `.env`, relancez `docker compose up -d`.
 
 La photo est envoyée au service choisi :
 
-- **Cloudflare Workers AI** : [créer le jeton et trouver l'identifiant de compte](https://developers.cloudflare.com/workers-ai/get-started/rest-api/), [quota gratuit et tarifs](https://developers.cloudflare.com/workers-ai/platform/pricing/).
+- **Cloudflare Workers AI** : [créer le jeton et trouver l'identifiant de compte](https://developers.cloudflare.com/workers-ai/get-started/rest-api/), [quota gratuit et tarifs](https://developers.cloudflare.com/workers-ai/platform/pricing/). La consommation du jour se lit dans le [tableau de bord](https://dash.cloudflare.com/?to=/:account/ai/workers-ai).
 - **API Claude**, payante : [obtenir une clé](https://platform.claude.com/docs/en/get-api-key).
+
+Renvoyer une photo déjà lue ne refait pas d'appel, tant que le site n'a pas redémarré.
 
 ### Accès par internet
 

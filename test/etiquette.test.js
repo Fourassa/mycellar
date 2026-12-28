@@ -10,7 +10,7 @@ const LUE = {
 const CLE = 'cle-de-test';
 
 const parClaude = (baseURL) => creerLecteurClaude({ cle: CLE, baseURL });
-const parCloudflare = (baseURL) => creerLecteurCloudflare({ compte: 'compte-de-test', jeton: CLE, baseURL });
+const parCloudflare = (baseURL) => creerLecteurCloudflare({ compte: 'compte-de-test', jeton: CLE, baseURL, attentes: [1, 1] });
 
 async function preparer(t, creer, repondre) {
   t.mock.method(console, 'error', () => {});
@@ -70,7 +70,7 @@ test("Cloudflare : une photo donne une fiche préremplie, avec les champs à vé
   assert.equal(envoi.response_format.type, 'json_schema');
 
   contenu = `\`\`\`json\n${contenu}\n\`\`\``;
-  assert.deepEqual((await appeler('POST', '/api/etiquettes', JPEG)).corps.fiche, fiche);
+  assert.deepEqual((await appeler('POST', '/api/etiquettes', Buffer.concat([JPEG, JPEG]))).corps.fiche, fiche);
 });
 
 test("un whisky lu garde son âge et son degré, sans les champs du vin", async (t) => {
@@ -97,6 +97,7 @@ test("Cloudflare : les échecs de lecture donnent un message clair, sans fuite d
     [messageCloudflare('{"domaine":3}'), 502, /à la main/],
     [erreurApi(401, 10000), 502, /jeton Cloudflare/],
     [erreurApi(429, 3036), 503, /quota gratuit/],
+    [erreurApi(429, 4006), 503, /quota gratuit/],
     [erreurApi(429, 3040), 503, /saturé/],
     [erreurApi(400, 5007), 502, /à la main/],
   ];
@@ -107,6 +108,27 @@ test("Cloudflare : les échecs de lecture donnent un message clair, sans fuite d
     assert.match(recue.corps.erreur, message);
     assert.doesNotMatch(JSON.stringify(recue.corps), /detail-interne|cle-de-test/);
   }
+});
+
+test("une photo déjà lue, même envoyée deux fois à la fois, ne refait pas d'appel", async (t) => {
+  const { appeler, recues } = await preparer(t, parCloudflare, () => messageCloudflare(JSON.stringify(LUE)));
+  const lire = () => appeler('POST', '/api/etiquettes', JPEG);
+  const [a, b] = await Promise.all([lire(), lire()]);
+  assert.deepEqual([a.statut, b.statut, (await lire()).statut], [200, 200, 200]);
+  assert.equal(recues.length, 1);
+});
+
+test("un échec n'est pas gardé, et seule la saturation est réessayée", async (t) => {
+  const refus = (code) => ({ statut: 429, corps: { errors: [{ code }] } });
+  const suite = [refus(3040), refus(3040), messageCloudflare(JSON.stringify(LUE)), refus(3036)];
+  const { appeler, recues } = await preparer(t, parCloudflare, () => suite.shift());
+  assert.equal((await appeler('POST', '/api/etiquettes', JPEG)).statut, 200);
+  assert.equal(recues.length, 3);
+  const autre = Buffer.concat([JPEG, JPEG]);
+  assert.equal((await appeler('POST', '/api/etiquettes', autre)).statut, 503);
+  assert.equal(recues.length, 4);
+  suite.push(messageCloudflare(JSON.stringify(LUE)));
+  assert.equal((await appeler('POST', '/api/etiquettes', autre)).statut, 200);
 });
 
 test('sans clé, la lecture est annoncée comme indisponible', async (t) => {
