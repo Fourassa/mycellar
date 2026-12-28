@@ -10,10 +10,11 @@ const LUE = {
 const CLE = 'cle-de-test';
 
 const parClaude = (baseURL) => creerLecteurClaude({ cle: CLE, baseURL });
-const parCloudflare = (baseURL) => creerLecteurCloudflare({ compte: 'compte-de-test', jeton: CLE, baseURL, attentes: [1, 1] });
+const parCloudflare = (baseURL) => creerLecteurCloudflare({ compte: 'compte-de-test', jeton: CLE, baseURL, delais: [150, 150] });
 
 async function preparer(t, creer, repondre) {
   t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
   const api = await fausseApi(t, repondre);
   const lireEtiquette = creer(api.url);
   const serveur = await demarrer(t, { lireEtiquette });
@@ -118,17 +119,30 @@ test("une photo déjà lue, même envoyée deux fois à la fois, ne refait pas d
   assert.equal(recues.length, 1);
 });
 
-test("un échec n'est pas gardé, et seule la saturation est réessayée", async (t) => {
+test("un échec n'est pas gardé, et le modèle de secours ne remplace pas un quota épuisé", async (t) => {
   const refus = (code) => ({ statut: 429, corps: { errors: [{ code }] } });
-  const suite = [refus(3040), refus(3040), messageCloudflare(JSON.stringify(LUE)), refus(3036)];
+  const suite = [refus(3040), messageCloudflare(JSON.stringify(LUE)), refus(3036)];
   const { appeler, recues } = await preparer(t, parCloudflare, () => suite.shift());
   assert.equal((await appeler('POST', '/api/etiquettes', JPEG)).statut, 200);
-  assert.equal(recues.length, 3);
+  assert.deepEqual(recues.map(({ corps }) => [corps.model, corps.options.rejectIfBusy]),
+    [['@cf/google/gemma-4-26b-a4b-it', true], ['@cf/qwen/qwen3.8-27b', false]]);
   const autre = Buffer.concat([JPEG, JPEG]);
   assert.equal((await appeler('POST', '/api/etiquettes', autre)).statut, 503);
-  assert.equal(recues.length, 4);
+  assert.equal(recues.length, 3);
   suite.push(messageCloudflare(JSON.stringify(LUE)));
   assert.equal((await appeler('POST', '/api/etiquettes', autre)).statut, 200);
+});
+
+test('un modèle qui ne répond pas à temps laisse la place au secours', async (t) => {
+  let muets = 1;
+  const { appeler, recues } = await preparer(t, parCloudflare, () =>
+    (muets-- > 0 ? new Promise(() => {}) : messageCloudflare(JSON.stringify(LUE))));
+  assert.equal((await appeler('POST', '/api/etiquettes', JPEG)).statut, 200);
+  assert.equal(recues.length, 2);
+  muets = 2;
+  const { statut, corps } = await appeler('POST', '/api/etiquettes', Buffer.concat([JPEG, JPEG]));
+  assert.equal(statut, 503);
+  assert.match(corps.erreur, /pas répondu à temps/);
 });
 
 test('sans clé, la lecture est annoncée comme indisponible', async (t) => {

@@ -192,6 +192,7 @@ async function vueAjout() {
   const zoneFiche = h('div');
   const boutons = boutonsPhoto(surPhoto);
   const manuel = h('button', { className: 'lien', onclick: () => montrerFiche() }, 'Remplir la fiche à la main');
+  const relancer = h('button', { hidden: true, onclick: () => lirePhoto(++lecture) }, 'Relancer la lecture');
 
   if (!config.lecture_etiquette) {
     etat.textContent = "La lecture automatique n'est pas configurée sur le serveur. La photo sera gardée et la fiche se remplit à la main.";
@@ -207,6 +208,7 @@ async function vueAjout() {
   async function surPhoto(fichier) {
     const numero = ++lecture;
     erreur.textContent = '';
+    relancer.hidden = true;
     etat.textContent = 'Préparation de la photo…';
     try {
       const prete = await preparerPhoto(fichier);
@@ -217,10 +219,20 @@ async function vueAjout() {
       apercu.src = urlApercu;
       apercu.hidden = false;
       etat.textContent = '';
-      if (!config.lecture_etiquette) {
-        if (!zoneFiche.firstChild) montrerFiche();
-        return;
-      }
+    } catch (e) {
+      if (numero !== lecture) return;
+      etat.textContent = '';
+      erreur.textContent = e.message;
+      return;
+    }
+    if (config.lecture_etiquette) await lirePhoto(numero);
+    else if (!zoneFiche.firstChild) montrerFiche();
+  }
+
+  async function lirePhoto(numero) {
+    erreur.textContent = '';
+    relancer.hidden = true;
+    try {
       etat.textContent = "Lecture de l'étiquette…";
       const { fiche, a_verifier } = await api.lireEtiquette(photo);
       if (numero !== lecture) return;
@@ -233,7 +245,8 @@ async function vueAjout() {
       etat.textContent = '';
       erreur.textContent = e.message;
       // Une saisie déjà commencée n'est pas effacée par une lecture ratée.
-      if (photo && !zoneFiche.firstChild) montrerFiche();
+      if (!zoneFiche.firstChild) montrerFiche();
+      relancer.hidden = ![0, 502, 503].includes(e.statut);
     }
   }
 
@@ -287,7 +300,7 @@ async function vueAjout() {
 
   return [
     h('h1', {}, 'Ajouter une bouteille'),
-    h('div', { className: 'bloc' }, boutons, etat, erreur, h('div', {}, manuel)),
+    h('div', { className: 'bloc' }, boutons, etat, erreur, h('div', {}, relancer), h('div', {}, manuel)),
     h('div', { className: 'avec-photo' }, apercu, zoneFiche),
   ];
 }
