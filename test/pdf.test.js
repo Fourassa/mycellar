@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { creerAtelierPdf } from '../server/atelier-pdf.js';
 import { decouperZone, grouperListe, pdfListe, pdfPlan, resumerPlaces } from '../server/pdf.js';
 import { demarrer } from './outils.js';
 
@@ -48,4 +49,27 @@ test('des noms très longs et une zone pleine d’un même vin ne cassent pas la
   const plan = await pdfPlan([{ ...ZONE, occupees: 2600 }], [longue]);
   assert.ok(nombreDePages(plan) >= 30 && nombreDePages(plan) < 60, `${nombreDePages(plan)} pages`);
   assert.equal(nombreDePages(await pdfListe([longue])), 1);
+});
+
+test('un PDF en préparation ne bloque pas le site, et chacun n’en demande qu’un à la fois', async (t) => {
+  const { appeler, connecter, membre } = await demarrer(t);
+  await connecter();
+  const bob = membre('bob@exemple.fr');
+  let fini = false;
+  const plan = appeler('GET', '/api/plan.pdf').then((r) => { fini = true; return r; });
+  const [seconde, autre] = [appeler('GET', '/api/liste.pdf'), bob.appeler('GET', '/api/plan.pdf')];
+  assert.equal((await seconde).statut, 429);
+  assert.equal((await bob.appeler('GET', '/api/bouteilles')).statut, 200);
+  assert.equal(fini, false);
+  assert.deepEqual([(await plan).statut, (await autre).statut], [200, 200]);
+  assert.equal((await appeler('GET', '/api/liste.pdf')).statut, 200);
+});
+
+test('un PDF trop long ou en échec est abandonné sans bloquer les suivants', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const vide = () => ({ zones: [], bouteilles: [] });
+  await assert.rejects(creerAtelierPdf({ delai: 1 })(1, 'plan', vide), { statut: 503 });
+  const fabriquer = creerAtelierPdf();
+  await assert.rejects(fabriquer(1, 'plan', () => ({ zones: null, bouteilles: null })), { statut: 503 });
+  assert.equal(Buffer.from(await fabriquer(1, 'plan', vide)).subarray(0, 5).toString(), '%PDF-');
 });

@@ -8,7 +8,7 @@ import { ErreurApi } from './erreurs.js';
 const MIGRATIONS = path.join(import.meta.dirname, 'migrations');
 
 /** Limites d'une cave, sauf celle de l'administrateur : tout est stocké sur le même disque. */
-export const LIMITES = { fiches: 500, zones: 30, mouvements: 1000, photos: 200 * 1024 * 1024 };
+export const LIMITES = { fiches: 500, zones: 30, places: 3000, mouvements: 1000, photos: 200 * 1024 * 1024 };
 
 const SELECTION = `
   SELECT b.*, COALESCE((
@@ -195,6 +195,8 @@ export function ouvrirBase(dossier) {
     function ranger(id, { zone_id, ligne, colonne }) {
       const { quantite, places } = lire(id);
       verifierCaseLibre(zone_id, ligne, colonne);
+      const { n } = db.prepare('SELECT COUNT(*) AS n FROM places p JOIN zones z ON z.id = p.zone_id WHERE z.compte_id = ?').get(compte.id);
+      limiter('places', n, 'bouteilles rangées');
       if (places.length >= quantite) throw new ErreurApi(409, 'Toutes les bouteilles de cette fiche sont déjà rangées');
       db.prepare('INSERT INTO places (zone_id, ligne, colonne, bouteille_id) VALUES (?, ?, ?, ?)').run(zone_id, ligne, colonne, id);
       return lire(id);

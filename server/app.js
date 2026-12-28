@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { ZodError } from 'zod';
 import { regrouper } from './acces.js';
+import { creerAtelierPdf } from './atelier-pdf.js';
 import { LIMITES } from './base.js';
 import { DUREE_SESSION, LECTURES_PAR_JOUR } from './comptes.js';
 import { DUREE_INSCRIPTION, DUREE_OAUTH } from './connexion.js';
@@ -11,7 +12,6 @@ import { avecMemoire } from './etiquette.js';
 import { Code, Courriel, Deplacements, Fiche, Fusion, Mouvement, NouvelleFiche, Place, Rangement, Reglages, Zone } from './fiche.js';
 import { reconnaitre, TAILLE_MAX, typeDuFichier } from './image.js';
 import { INFORMATIONS_PROPOSEES } from './informations.js';
-import { pdfListe, pdfPlan } from './pdf.js';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
 const TYPES = {
@@ -26,7 +26,7 @@ const TYPES = {
  * `tunnel` sert un port réservé à Cloudflare Tunnel, jamais publié sur le réseau local.
  * Là seulement, l'adresse du visiteur annoncée par Cloudflare est crue et le HTTPS est certain.
  */
-export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel = false }) {
+export function creerApp({ base, connexion, lireEtiquette, fabriquerPdf = creerAtelierPdf(), site = null, tunnel = false }) {
   const lire = lireEtiquette && avecMemoire(lireEtiquette);
   const { comptes } = base;
   const { google, courriel } = connexion;
@@ -190,8 +190,10 @@ export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel =
     ['POST', /^\/api\/zones$/, async ({ req, cave }) => cave.creerZone(Zone.parse(await corpsJson(req)))],
     ['PUT', /^\/api\/zones\/(\d+)$/, async ({ req, cave, id }) => cave.modifierZone(id, Zone.parse(await corpsJson(req)))],
     ['DELETE', /^\/api\/zones\/(\d+)$/, ({ cave, id }) => cave.supprimerZone(id)],
-    ['GET', /^\/api\/plan\.pdf$/, async ({ res, cave }) => envoyerPdf(res, 'plan-cave', await pdfPlan(cave.listerZones(), cave.lister()))],
-    ['GET', /^\/api\/liste\.pdf$/, async ({ res, cave }) => envoyerPdf(res, 'liste-bouteilles', await pdfListe(cave.lister()))],
+    ['GET', /^\/api\/plan\.pdf$/, async ({ res, compte, cave }) =>
+      envoyerPdf(res, 'plan-cave', await fabriquerPdf(compte.id, 'plan', () => ({ zones: cave.listerZones(), bouteilles: cave.lister() })))],
+    ['GET', /^\/api\/liste\.pdf$/, async ({ res, compte, cave }) =>
+      envoyerPdf(res, 'liste-bouteilles', await fabriquerPdf(compte.id, 'liste', () => ({ bouteilles: cave.lister() })))],
   ];
 
   async function traiterApi(req, res, { pathname, searchParams: recherche }) {

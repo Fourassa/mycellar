@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { creerApp } from './app.js';
+import { creerAtelierPdf } from './atelier-pdf.js';
 import { ouvrirBase } from './base.js';
 import { creerConnexion } from './connexion.js';
 import { creerCourriel } from './courriel.js';
@@ -37,7 +38,7 @@ const courriel = creerCourriel({
   hote: SMTP_HOTE, port: Number(SMTP_PORT) || undefined, utilisateur: SMTP_UTILISATEUR, motDePasse: SMTP_MOT_DE_PASSE,
 });
 const connexion = creerConnexion({ comptes: base.comptes, motDePasse: MOT_DE_PASSE, google, courriel });
-const services = { base, connexion, lireEtiquette, site };
+const services = { base, connexion, lireEtiquette, fabriquerPdf: creerAtelierPdf(), site };
 const app = creerApp(services);
 const serveurs = [app];
 
