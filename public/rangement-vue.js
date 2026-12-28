@@ -71,6 +71,54 @@ export function resumeRangement(b) {
   return places && reste ? `${places} · ${reste} à ranger` : places;
 }
 
+/** Zone montrée d'abord depuis une fiche : la dernière utilisée si la bouteille s'y trouve, sinon la sienne. */
+function zoneDeDepart(b, zones) {
+  const zoneDe = (id) => zones.find((z) => z.id === id);
+  const place = b.places.find((p) => p.zone_id === derniereZone) ?? b.places[0];
+  return zoneDe(place?.zone_id) ?? zoneDe(derniereZone) ?? zones[0];
+}
+
+function choixZone(zones, zone, surChoix) {
+  const choix = h('select', { onchange: () => surChoix(zones.find((z) => z.id === Number(choix.value))) },
+    zones.map((z) => h('option', { value: String(z.id) }, z.nom)));
+  choix.value = String(zone.id);
+  return h('label', { className: 'choix-zone' }, 'Zone', choix);
+}
+
+function ouvrirFiche(zone, position, bouteille) {
+  derniereZone = zone.id;
+  annoncer(`Case ${nomCase(position)} : ${nomVin(bouteille)}`);
+  location.hash = `#/bouteille/${bouteille.id}`;
+}
+
+/** Bouton du haut de la fiche : le plan d'une zone, pour passer à la fiche d'une autre bouteille. */
+export function boutonPlan(b, zones, bouteilles) {
+  if (!zones.length) return null;
+  return h('button', { onclick: () => dialoguer('Ouvrir une autre fiche', (fermer) => {
+    const plan = h('div');
+    const lien = h('a', { className: 'bouton' }, 'Voir la zone');
+    function montrer(zone) {
+      lien.href = `#/zone/${zone.id}`;
+      plan.replaceChildren(planZone({
+        zone, bouteilles, courante: b.id, libelle: 'Ouvrir la fiche',
+        surCase: (position, occupant) => {
+          if (!occupant) throw new Error(`La case ${nomCase(position)} est libre.`);
+          if (occupant.bouteille.id === b.id) fermer();
+          else ouvrirFiche(zone, position, occupant.bouteille);
+        },
+      }));
+    }
+    const depart = zoneDeDepart(b, zones);
+    montrer(depart);
+    return [
+      h('p', { className: 'discret' }, 'Touchez une bouteille pour ouvrir sa fiche.'),
+      zones.length > 1 && choixZone(zones, depart, montrer),
+      plan,
+      h('div', { className: 'actions' }, lien, h('button', { onclick: () => fermer() }, 'Fermer')),
+    ].filter(Boolean);
+  }) }, 'Plan de la zone');
+}
+
 /** Section de la fiche : où sont les bouteilles, et le plan pour les ranger. */
 export function blocRangement(b, zones, bouteilles) {
   if (!b.quantite) return null;
@@ -82,18 +130,15 @@ export function blocRangement(b, zones, bouteilles) {
     return section;
   }
 
-  const zoneDe = (id) => zones.find((z) => z.id === id);
-  let zone = zoneDe(b.places[0]?.zone_id) ?? zoneDe(derniereZone) ?? zones[0];
-  const choix = h('select', { onchange: () => { zone = zoneDe(Number(choix.value)); remplir(); } },
-    zones.map((z) => h('option', { value: String(z.id) }, z.nom)));
-  choix.value = String(zone.id);
+  let zone = zoneDeDepart(b, zones);
   const etat = h('p', { className: 'ou' });
   const consigne = h('p', { className: 'discret' });
   const plan = h('div');
 
   async function surCase(position, occupant) {
     if (occupant && occupant.bouteille.id !== b.id) {
-      throw new Error(`La case ${nomCase(position)} est occupée par ${nomVin(occupant.bouteille)}.`);
+      ouvrirFiche(zone, position, occupant.bouteille);
+      return;
     }
     if (!occupant && !nombreARanger(b)) {
       throw new Error("Toutes ces bouteilles sont rangées. Pour en déplacer une, touchez d'abord sa case actuelle.");
@@ -113,13 +158,14 @@ export function blocRangement(b, zones, bouteilles) {
     consigne.textContent = reste
       ? `${pluriel(reste, 'bouteille')} à ranger : touchez une case libre, ou saisissez sa colonne et sa ligne.`
       : 'Tout est rangé. Pour déplacer une bouteille, touchez sa case, puis la nouvelle.';
+    consigne.textContent += ' Touchez une autre bouteille pour ouvrir sa fiche.';
     remplacer(plan, planZone({
       zone, courante: b.id, libelle: 'Valider la case', surCase,
       bouteilles: bouteilles.map((autre) => (autre.id === b.id ? b : autre)),
     }));
   }
   remplir();
-  section.append(titre, etat, consigne, h('label', { className: 'choix-zone' }, 'Zone', choix), plan);
+  section.append(titre, etat, consigne, choixZone(zones, zone, (choisie) => { zone = choisie; remplir(); }), plan);
   return section;
 }
 
