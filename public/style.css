@@ -16,7 +16,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--fond); color: var(--texte); }
-h1 { font-size: 1.5rem; line-height: 1.2; margin: 0; text-wrap: balance; }
+h1 { overflow-wrap: anywhere; font-size: 1.5rem; line-height: 1.2; margin: 0; text-wrap: balance; }
 h2 { font-size: 1.05rem; margin: 0; }
 p { margin: 0; }
 a { color: var(--accent); }
@@ -31,6 +31,7 @@ header {
   background: var(--surface); border-bottom: 1px solid var(--trait);
 }
 .titre { white-space: nowrap; font-weight: 700; font-size: 1.15rem; color: inherit; text-decoration: none; }
+header svg { display: none; flex: none; width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 header nav { display: flex; align-items: center; gap: 1rem; }
 header nav a:not(.bouton) { padding: .6rem .25rem; }
 main {
@@ -75,6 +76,7 @@ p.texte-long, .texte-long p { white-space: pre-line; }
 
 .filtres { display: grid; gap: .6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .filtres input { grid-column: 1 / -1; }
+.replier { display: none; }
 @media (min-width: 40rem) {
   .filtres { grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); }
   .champs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -199,3 +201,61 @@ form.compact .champs { display: none; }
   padding: .7rem 1.1rem; border-radius: .5rem; background: var(--texte); color: var(--fond);
 }
 #message:empty { display: none; }
+
+/* Le lien de retour se touche sans viser. */
+.retour a { display: inline-flex; align-items: center; min-height: 2.75rem; margin-block: -.6rem; }
+
+/* Téléphone tenu droit : le menu passe en bas, sous le pouce, et les boutons occupent la largeur. */
+@media (max-width: 39.99rem) {
+  :root { --menu: calc(3.75rem + env(safe-area-inset-bottom)); }
+  html { scroll-padding-bottom: calc(var(--menu) + 1rem); }
+  header { position: fixed; inset: auto 0 0; gap: 0; align-items: stretch; height: var(--menu); padding: 0 0 env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--trait); }
+  header nav { flex: 3; gap: 0; align-items: stretch; }
+  header :is(.titre, .bouton, nav a:not(.bouton)) {
+    flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem;
+    padding: 0; font-size: .8rem; font-weight: 500; color: var(--discret); text-decoration: none;
+  }
+  header .bouton.principal { color: var(--accent); background: none; border: 0; border-radius: 0; }
+  header :is(.titre, .bouton, nav a:not(.bouton))[aria-current] { color: var(--accent); font-weight: 700; box-shadow: inset 0 3px var(--accent); }
+  header svg { display: block; }
+  header a:focus-visible { outline-offset: -3px; }
+  main { gap: 1rem; padding: 1rem 1rem calc(var(--menu) + 1.5rem); }
+  #message { bottom: calc(var(--menu) + .75rem); }
+
+  .actions > :is(button, .bouton):not(.lien) { flex: 1 1 auto; text-align: center; }
+  .deplacement > .actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .deplacement > .actions button { padding-inline: .3rem; }
+  .impressions { order: 1; }
+
+  .filtres { grid-template-columns: minmax(0, 1fr) auto; }
+  .filtres input { grid-column: auto; }
+  .filtres select { display: none; }
+  .filtres.ouverts select { display: block; grid-column: 1 / -1; }
+  .replier { display: inline-flex; }
+  .replier[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
+
+  /* Quantité au-dessus du bouton : le texte garde presque toute la largeur. */
+  .inventaire li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .75rem; }
+  .inventaire li > a { grid-row: 1 / span 2; }
+  .inventaire .quantite { align-self: end; text-align: center; }
+  .inventaire li > button { align-self: start; padding-inline: .75rem; }
+  .inventaire li > :is(a, .quantite):last-child { grid-row: 1 / span 2; align-self: center; }
+
+  /* Six colonnes tiennent dans la largeur d'un téléphone courant. */
+  .plan { max-height: 70svh; }
+  .plan th, .plan thead td { min-width: 1.75rem; }
+  .plan td { padding: .1rem; }
+  .case { width: 2.75rem; height: 2.75rem; }
+  .deplacement .plan th button { min-width: 1.75rem; }
+  .saisie-case { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .saisie-case button { grid-column: 1 / -1; }
+  .camera video { height: 38svh; }
+
+  /* Les boîtes de dialogue s'ouvrent en bas de l'écran, à portée du pouce. */
+  dialog { width: 100%; max-width: none; margin: auto 0 0; padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 1rem 1rem 0 0; }
+}
+
+/* Téléphone couché : la hauteur manque, le menu défile avec la page. */
+@media (min-width: 40rem) and (max-height: 30rem) and (pointer: coarse) {
+  header { position: static; }
+}

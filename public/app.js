@@ -58,6 +58,7 @@ async function afficher() {
     const contenu = await vue(id);
     if (numero !== affichage) return;
     entete.hidden = Boolean(publique);
+    situer(adresse);
     page.replaceChildren(...contenu);
     scrollTo(0, 0);
   } catch (erreur) {
@@ -66,6 +67,15 @@ async function afficher() {
       h('p', { className: 'erreur', role: 'alert' }, erreur.message),
       h('div', { className: 'actions' }, h('button', { onclick: afficher }, 'Réessayer'), h('a', { href: '#/' }, 'Retour à la cave')),
     );
+  }
+}
+
+/** Signale dans le menu la rubrique de la page affichée. */
+function situer(adresse) {
+  const rubrique = /^#\/zone/.test(adresse) ? '#/zones' : ['#/ajouter', '#/compte'].find((a) => a === adresse) ?? '#/';
+  for (const lien of entete.querySelectorAll('a')) {
+    if (lien.getAttribute('href') === rubrique) lien.setAttribute('aria-current', 'page');
+    else lien.removeAttribute('aria-current');
   }
 }
 
@@ -120,6 +130,8 @@ async function vueCave() {
     valeur.hidden = !valeur.textContent;
     liste.replaceChildren(...visibles.map(ligne));
     liste.hidden = !visibles.length;
+    const actifs = [filtres.type, filtres.couleur, filtres.garde, filtres.zone, filtres.stock !== 'en-cave'].filter(Boolean).length;
+    boutonFiltres.textContent = actifs ? `Filtres (${actifs})` : 'Filtres';
     aucun.hidden = visibles.length > 0;
   }
 
@@ -144,7 +156,7 @@ async function vueCave() {
           h('span', { className: 'discret' }, resume(b)),
           resumeRangement(b) && h('span', { className: 'ou' }, resumeRangement(b)),
           b.emplacement && h('span', { className: 'discret' }, b.emplacement),
-          aUnPrix(b) && h('span', { className: 'discret' }, decrireEstimation(b)),
+          aUnPrix(b) && h('span', { className: 'discret' }, formaterPrix(b.prix_centimes)),
           b.quantite > 0 && etiquetteGarde(b))),
       h('span', { className: 'quantite', title: 'En cave' }, String(b.quantite)),
       b.quantite > 0 && sortir);
@@ -157,24 +169,31 @@ async function vueCave() {
     return liste;
   };
   const recherche = h('input', {
-    type: 'search', placeholder: 'Nom, appellation, année, zone', 'aria-label': 'Rechercher', value: filtres.recherche,
+    type: 'search', placeholder: 'Nom, année, zone…', 'aria-label': 'Rechercher par nom, appellation, année ou zone', value: filtres.recherche,
     oninput: () => { filtres.recherche = recherche.value; remplir(); },
   });
 
   const choixCouleur = choix('couleur', 'Couleur', [['', 'Toutes couleurs'], ...COULEURS.map((c) => [c, c[0].toUpperCase() + c.slice(1)])]);
 
+  // Sur téléphone, les filtres sont repliés pour laisser la place aux bouteilles.
+  const boutonFiltres = h('button', {
+    className: 'replier', 'aria-expanded': 'false',
+    onclick: () => boutonFiltres.setAttribute('aria-expanded', String(barre.classList.toggle('ouverts'))),
+  });
+  const barre = h('div', { className: 'filtres' }, recherche, boutonFiltres,
+    plusieursTypes && choix('type', 'Type de bouteille', [['', 'Tous types'], ...typesPresents.map((type) => [type, TYPES[type].tous])]),
+    choixCouleur,
+    choix('garde', 'Conseil de garde', [['', 'Tous conseils'], ...Object.entries(STATUTS).filter(([statut]) => plusieursTypes || statut !== 'sans_limite')]),
+    zones.length > 0 && choix('zone', 'Zone', [['', 'Toutes zones'], ...zones.map((z) => [String(z.id), z.nom]), ['a-ranger', 'À ranger']]),
+    choix('stock', 'Stock', [['en-cave', 'En cave'], ['epuisees', 'Épuisées'], ['toutes', 'Toutes']]));
+
   remplir();
   return [
     avisAttente(),
     h('div', {}, total, valeur),
-    h('div', { className: 'actions' },
+    h('div', { className: 'actions impressions' },
       lienPdf(URL_LISTE, 'Liste en PDF'), zones.length > 0 && lienPdf(URL_PLAN, 'Plan des zones en PDF')),
-    h('div', { className: 'filtres' }, recherche,
-      plusieursTypes && choix('type', 'Type de bouteille', [['', 'Tous types'], ...typesPresents.map((type) => [type, TYPES[type].tous])]),
-      choixCouleur,
-      choix('garde', 'Conseil de garde', [['', 'Tous conseils'], ...Object.entries(STATUTS).filter(([statut]) => plusieursTypes || statut !== 'sans_limite')]),
-      zones.length > 0 && choix('zone', 'Zone', [['', 'Toutes zones'], ...zones.map((z) => [String(z.id), z.nom]), ['a-ranger', 'À ranger']]),
-      choix('stock', 'Stock', [['en-cave', 'En cave'], ['epuisees', 'Épuisées'], ['toutes', 'Toutes']])),
+    barre,
     erreur, liste, aucun,
   ].filter(Boolean);
 }
@@ -345,7 +364,7 @@ async function vueFiche(id) {
   }
 
   return [
-    h('p', {}, h('a', { href: '#/' }, 'Retour à la cave')),
+    h('p', { className: 'retour' }, h('a', { href: '#/' }, 'Retour à la cave')),
     h('div', { className: 'titre-fiche' },
       h('span', { className: `teinte ${b.couleur ?? b.type}` }),
       h('div', {}, h('h1', {}, b.domaine), h('p', {}, `${pluriel(b.quantite, 'bouteille')} en cave`))),
@@ -397,7 +416,7 @@ function formulaireMouvement(b) {
 async function vueModification(id) {
   const fiche = await api.lire(id);
   return [
-    h('p', {}, h('a', { href: `#/bouteille/${id}` }, 'Annuler')),
+    h('p', { className: 'retour' }, h('a', { href: `#/bouteille/${id}` }, 'Annuler')),
     h('h1', {}, 'Modifier la fiche'),
     formulaireFiche({
       fiche,

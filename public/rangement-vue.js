@@ -275,7 +275,7 @@ export async function vueZone(id) {
     h('p', { className: 'discret' }, 'Touchez une case libre pour y ranger une bouteille, ou une case occupée pour voir ce qu’elle contient.'),
     plan);
   return [
-    h('p', {}, h('a', { href: '#/zones' }, 'Toutes les zones')),
+    h('p', { className: 'retour' }, h('a', { href: '#/zones' }, 'Toutes les zones')),
     h('div', {}, titre, compte),
     avisAttente(zone.id),
     consultation, deplacement,

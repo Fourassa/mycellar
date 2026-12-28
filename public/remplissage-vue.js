@@ -256,7 +256,7 @@ export async function vueRemplir(id) {
   }
 
   const page = h('div', { className: 'bloc remplissage' },
-    h('p', {}, h('a', { href: `#/zone/${zone.id}` }, `Retour à ${zone.nom}`)),
+    h('p', { className: 'retour' }, h('a', { href: `#/zone/${zone.id}` }, `Retour à ${zone.nom}`)),
     h('h1', {}, `Remplir ${zone.nom}`),
     h('div', { className: 'demande' }, demande, reste),
     erreur, commandes, fin, derniere, etat,
@@ -545,7 +545,7 @@ export async function vueVerifier(id) {
   }
 
   const page = h('div', { className: 'bloc' },
-    h('p', {}, h('a', { href: zone ? `#/zone/${zoneId}/remplir` : '#/zones' }, zone ? 'Retour aux photos' : 'Toutes les zones')),
+    h('p', { className: 'retour' }, h('a', { href: zone ? `#/zone/${zoneId}/remplir` : '#/zones' }, zone ? 'Retour aux photos' : 'Toutes les zones')),
     titre, etat, contenu);
   setTimeout(() => {
     if (!page.isConnected) return;
