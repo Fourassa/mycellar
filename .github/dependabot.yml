@@ -1,0 +1,21 @@
+# https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+# Une fusion dans main s'installe seule : ces PR ne sont jamais fusionnées automatiquement.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Paris
+    # Laisse le temps de repérer une version piégée ; les correctifs de sécurité n'attendent pas.
+    cooldown:
+      default-days: 7
+    groups:
+      mises-a-jour-mineures:
+        applies-to: version-updates
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
