@@ -177,6 +177,23 @@ dialog::backdrop { background: #0008; }
 .choix-bouteille .teinte { height: 2.5rem; }
 .choix-bouteille .texte { display: grid; min-width: 0; overflow-wrap: anywhere; }
 
+/* Remplissage en photos : la case demandée se lit de loin, les boutons tombent sous le pouce. */
+.demande { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; }
+.case-demandee { font-size: 2.5rem; line-height: 1.1; font-weight: 700; }
+.camera video { display: block; width: 100%; height: 46vh; object-fit: contain; background: #000; border-radius: .75rem; }
+.commandes { display: grid; gap: .6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 32rem; }
+.commandes .principal { grid-column: 1 / -1; min-height: 3.75rem; font-size: 1.15rem; }
+.commandes [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+summary { min-height: 2.75rem; padding: .6rem 0; cursor: pointer; }
+.derniere { display: flex; align-items: center; gap: .75rem; }
+.derniere span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.case.photographiee { border-color: var(--averifier-trait); background: var(--averifier-trait); }
+.case.passee { border-style: dashed; opacity: .6; }
+form.compact .champs { display: none; }
+.lecture dd { font-weight: 600; }
+.lecture .douteux { justify-self: start; padding: 0 .4rem; background: var(--averifier); border-radius: .25rem; }
+.lecture small { font-weight: 400; }
+
 #message {
   position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem);
   padding: .7rem 1.1rem; border-radius: .5rem; background: var(--texte); color: var(--fond);

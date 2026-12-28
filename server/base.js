@@ -66,7 +66,7 @@ export function ouvrirBase(dossier) {
     }
 
     // Les colonnes viennent des clés validées par le schéma de la fiche, jamais du client.
-    function creer({ quantite, date, ...fiche }) {
+    function creer({ quantite, date, places = [], ...fiche }) {
       return transaction(db, () => {
         limiter('fiches', compter('bouteilles'), 'fiches');
         const valeurs = { ...fiche, compte_id: compte.id, cree_le: maintenant(), modifie_le: maintenant() };
@@ -75,6 +75,7 @@ export function ouvrirBase(dossier) {
           .prepare(`INSERT INTO bouteilles (${colonnes}) VALUES (${colonnes.map((c) => `:${c}`)})`)
           .run(valeurs);
         ajouterMouvement(lastInsertRowid, { type: 'entree', nombre: quantite, date, motif: null });
+        for (const place of places) ranger(lastInsertRowid, place);
         return lire(lastInsertRowid);
       });
     }
@@ -177,6 +178,13 @@ export function ouvrirBase(dossier) {
       return lire(id);
     }
 
+    /** Tout ou rien : si une case est prise, l'entrée en cave n'est pas comptée non plus. */
+    function entrerEtRanger(id, { entrees, date, places }) {
+      if (entrees) ajouterMouvement(id, { type: 'entree', nombre: entrees, date, motif: null });
+      for (const place of places) ranger(id, place);
+      return lire(id);
+    }
+
     function retirerDeLaCase(id, place) {
       lire(id);
       const { changes } = db.prepare('DELETE FROM places WHERE id = ? AND bouteille_id = ?').run(place, id);
@@ -238,6 +246,7 @@ export function ouvrirBase(dossier) {
       modifierZone,
       supprimerZone,
       ranger,
+      entrerEtRanger: (id, rangement) => transaction(db, () => entrerEtRanger(id, rangement)),
       retirerDeLaCase,
       changerDeCase: (deplacements) => transaction(db, () => changerDeCase(deplacements)),
       listerMouvements: (id) => {

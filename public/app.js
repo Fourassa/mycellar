@@ -1,10 +1,13 @@
 import { api, URL_LISTE, URL_PLAN, urlPhoto } from './api.js';
+import { avisAttente } from './attente-vue.js';
 import { vueBienvenue, vueCompte, vueConnexion, vueInformations } from './compte-vue.js';
 import { annoncer, h, lienPdf, occuper } from './dom.js';
 import { aujourdhui, formulaireFiche, lireFormulaire } from './formulaire.js';
 import { blocGarde, etiquetteGarde } from './garde-vue.js';
-import { preparerPhoto } from './photo.js';
+import { boutonsPhoto, preparerPhoto } from './photo.js';
 import { blocRangement, resumeRangement, sortirDeLaCave, vueZone, vueZones } from './rangement-vue.js';
+import * as attente from './remplissage-file.js';
+import { vueRemplir, vueVerifier } from './remplissage-vue.js';
 import { contenance, correspond, COULEURS, decrireAge, decrireDegre, pluriel, resume, trouverIdentique } from './shared/bouteille.js';
 import { conseiller, STATUTS } from './shared/garde.js';
 import { aUnPrix, decrireEstimation, decrireValeur, estAReviser, formaterPrix, valeurCave } from './shared/prix.js';
@@ -25,6 +28,8 @@ const vues = [
   [/^#\/bouteille\/(\d+)\/modifier$/, vueModification],
   [/^#\/zones$/, vueZones],
   [/^#\/zone\/(\d+)$/, vueZone],
+  [/^#\/zone\/(\d+)\/remplir$/, vueRemplir],
+  [/^#\/zone\/(\d+)\/verifier$/, vueVerifier],
   [/^#\/compte$/, vueCompte],
 ];
 /** Les seules pages visibles sans compte. */
@@ -42,7 +47,14 @@ async function afficher() {
   const trouvee = publique ?? chercher(vues);
   const [vue, id] = trouvee ? [trouvee[1], trouvee[0].exec(adresse)[1]] : [vueCave];
   try {
-    if (!publique) config ??= await api.config();
+    if (publique) {
+      // Un autre compte peut se connecter ensuite, avec sa propre file de photos.
+      config = null;
+      attente.arreter();
+    } else {
+      config ??= await api.config();
+      await attente.ouvrir(config);
+    }
     const contenu = await vue(id);
     if (numero !== affichage) return;
     entete.hidden = Boolean(publique);
@@ -65,10 +77,10 @@ function aller(adresse) {
 async function vueCave() {
   const [bouteilles, zones] = await Promise.all([api.lister(), api.zones()]);
   if (!bouteilles.length) {
-    return [h('div', { className: 'vide' },
+    return [avisAttente(), h('div', { className: 'vide' },
       h('h1', {}, 'Votre cave est vide'),
       h('p', { className: 'discret' }, "Photographiez une étiquette pour ajouter votre première bouteille."),
-      h('a', { className: 'bouton principal', href: '#/ajouter' }, 'Ajouter une bouteille'))];
+      h('a', { className: 'bouton principal', href: '#/ajouter' }, 'Ajouter une bouteille'))].filter(Boolean);
   }
 
   // Une zone supprimée entre-temps ne doit pas laisser un filtre invisible.
@@ -153,6 +165,7 @@ async function vueCave() {
 
   remplir();
   return [
+    avisAttente(),
     h('div', {}, total, valeur),
     h('div', { className: 'actions' },
       lienPdf(URL_LISTE, 'Liste en PDF'), zones.length > 0 && lienPdf(URL_PLAN, 'Plan des zones en PDF')),
@@ -163,23 +176,7 @@ async function vueCave() {
       zones.length > 0 && choix('zone', 'Zone', [['', 'Toutes zones'], ...zones.map((z) => [String(z.id), z.nom]), ['a-ranger', 'À ranger']]),
       choix('stock', 'Stock', [['en-cave', 'En cave'], ['epuisees', 'Épuisées'], ['toutes', 'Toutes']])),
     erreur, liste, aucun,
-  ];
-}
-
-/** Deux boutons distincts : certains téléphones Android ne proposent pas l'appareil photo sinon. */
-function boutonsPhoto(surPhoto) {
-  const bouton = (texte, classe, attributs) => h('label', { className: `bouton ${classe}` }, texte,
-    h('input', {
-      type: 'file', accept: 'image/*', ...attributs,
-      onchange: ({ target }) => {
-        const [fichier] = target.files;
-        target.value = '';
-        if (fichier) surPhoto(fichier);
-      },
-    }));
-  return h('div', { className: 'actions' },
-    bouton("Photographier l'étiquette", 'principal', { capture: 'environment' }),
-    bouton('Choisir une image', '', {}));
+  ].filter(Boolean);
 }
 
 async function vueAjout() {

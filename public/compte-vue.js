@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { annoncer, h, occuper } from './dom.js';
 import { lireFormulaire } from './formulaire.js';
+import * as attente from './remplissage-file.js';
 import { pluriel } from './shared/bouteille.js';
 
 /** Recharge la page : rien de la cave précédente ne reste en mémoire. */
@@ -157,7 +158,7 @@ export async function vueCompte() {
     admin && blocAdmin(admin),
     !admin && boutonAConfirmer('Supprimer mon compte',
       'Votre compte, toutes vos fiches, vos zones et vos photos seront effacés. Cette action est définitive.',
-      'Supprimer définitivement', async () => { await api.supprimerCompte(); entrer(); }),
+      'Supprimer définitivement', async () => { await api.supprimerCompte(); await attente.oublier(); entrer(); }),
   ].filter(Boolean);
 }
 

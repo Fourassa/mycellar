@@ -74,7 +74,6 @@ export const Fiche = verifier(Champs);
 
 const nombre = z.int('Le nombre doit être entier').min(1, 'Au moins 1 bouteille').max(10000);
 
-export const NouvelleFiche = verifier(Champs.extend({ quantite: nombre.default(1), date: date.optional() }));
 
 export const Mouvement = z.object({
   type: z.enum(['entree', 'sortie'], 'Type de mouvement inconnu'),
@@ -96,6 +95,18 @@ export const Place = z.object({
   zone_id: z.int('Zone inconnue').positive('Zone inconnue'),
   colonne: dimension('Colonne', COLONNES_MAX),
   ligne: dimension('Ligne', LIGNES_MAX),
+});
+
+const places = z.array(Place).max(1000, '1000 bouteilles à la fois au maximum');
+
+/** `places` range tout de suite les bouteilles de cette première entrée. */
+export const NouvelleFiche = verifier(Champs.extend({ quantite: nombre.default(1), date: date.optional(), places: places.default([]) }));
+
+/** Range des bouteilles d'une fiche existante, dont `entrees` nouvelles. */
+export const Rangement = z.object({
+  entrees: z.int('Le nombre doit être entier').min(0).max(10000).default(0),
+  date: date.optional(),
+  places,
 });
 
 export const Deplacements = z.object({

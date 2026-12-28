@@ -149,6 +149,6 @@ test('sans clé, la lecture est annoncée comme indisponible', async (t) => {
   assert.equal(choisirLecteur({ CLOUDFLARE_ACCOUNT_ID: 'compte', CLOUDFLARE_API_TOKEN: '', ANTHROPIC_API_KEY: '' }), null);
   const { appeler, connecter } = await demarrer(t);
   await connecter();
-  assert.deepEqual((await appeler('GET', '/api/config')).corps, { lecture_etiquette: false });
+  assert.deepEqual((await appeler('GET', '/api/config')).corps, { lecture_etiquette: false, compte: 1 });
   assert.equal((await appeler('POST', '/api/etiquettes', JPEG)).statut, 503);
 });

@@ -8,7 +8,7 @@ import { DUREE_SESSION, LECTURES_PAR_JOUR } from './comptes.js';
 import { DUREE_INSCRIPTION, DUREE_OAUTH } from './connexion.js';
 import { ErreurApi } from './erreurs.js';
 import { avecMemoire } from './etiquette.js';
-import { Code, Courriel, Deplacements, Fiche, Mouvement, NouvelleFiche, Place, Reglages, Zone } from './fiche.js';
+import { Code, Courriel, Deplacements, Fiche, Mouvement, NouvelleFiche, Place, Rangement, Reglages, Zone } from './fiche.js';
 import { reconnaitre, TAILLE_MAX, typeDuFichier } from './image.js';
 import { INFORMATIONS_PROPOSEES } from './informations.js';
 import { pdfListe, pdfPlan } from './pdf.js';
@@ -146,7 +146,7 @@ export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel =
     }, 'admin'],
     ['DELETE', /^\/api\/admin\/comptes\/(\d+)$/, ({ id }) => effacerCompte(id), 'admin'],
 
-    ['GET', /^\/api\/config$/, () => ({ lecture_etiquette: Boolean(lireEtiquette) })],
+    ['GET', /^\/api\/config$/, ({ compte }) => ({ lecture_etiquette: Boolean(lireEtiquette), compte: compte.id })],
     ['POST', /^\/api\/etiquettes$/, async ({ req, compte }) => {
       exigerType(req, 'image/');
       if (!lireEtiquette) throw new ErreurApi(503, "La lecture des étiquettes n'est pas configurée sur le serveur");
@@ -172,6 +172,8 @@ export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel =
       res.end(octets);
     }],
     ['POST', /^\/api\/bouteilles\/(\d+)\/places$/, async ({ req, cave, id }) => cave.ranger(id, Place.parse(await corpsJson(req)))],
+    ['POST', /^\/api\/bouteilles\/(\d+)\/rangement$/, async ({ req, cave, id }) =>
+      cave.entrerEtRanger(id, Rangement.parse(await corpsJson(req)))],
     ['DELETE', /^\/api\/bouteilles\/(\d+)\/places\/(\d+)$/, ({ cave, id, sousId }) => cave.retirerDeLaCase(id, sousId)],
     ['POST', /^\/api\/places\/deplacer$/, async ({ req, cave }) => cave.changerDeCase(Deplacements.parse(await corpsJson(req)).deplacements)],
     ['GET', /^\/api\/zones$/, ({ cave }) => cave.listerZones()],

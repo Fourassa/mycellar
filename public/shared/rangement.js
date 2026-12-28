@@ -14,6 +14,9 @@ export function lireColonne(saisie) {
 
 export const nomCase = ({ colonne, ligne }) => `${lettreColonne(colonne)}${ligne}`;
 
+/** Repère d'une case, pour les comparer entre elles. */
+export const cle = ({ colonne, ligne }) => `${colonne}-${ligne}`;
+
 /** Lit une colonne et une ligne saisies à la main. Lève une Error si la case n'existe pas dans la zone. */
 export function lireCase(zone, saisieColonne, saisieLigne) {
   const colonne = lireColonne(saisieColonne);
@@ -52,7 +55,6 @@ export function casesALiberer(bouteille, nombre) {
 /** Places qui n'existeraient plus si la zone prenait cette taille. */
 export const horsTaille = (places, { colonnes, lignes }) => places.filter((p) => p.colonne > colonnes || p.ligne > lignes);
 
-const cle = ({ colonne, ligne }) => `${colonne}-${ligne}`;
 const versCase = (place, zone, { colonne, ligne }) => ({ place: place.id, zone_id: zone.id, colonne, ligne });
 
 /**
