@@ -101,6 +101,14 @@ test('la photo est gardée, remplacée puis effacée avec la fiche', async (t) =
 
   await appeler('PUT', `/api/bouteilles/${id}/photo`, JPEG);
   assert.equal(photos(), 1);
+
+  const derriere = Buffer.concat([JPEG, JPEG]);
+  assert.equal((await appeler('GET', `/api/bouteilles/${id}/photo_arriere`)).statut, 404);
+  const { corps } = await appeler('PUT', `/api/bouteilles/${id}/photo_arriere`, derriere);
+  assert.ok(corps.photo && corps.photo_arriere);
+  assert.deepEqual((await appeler('GET', `/api/bouteilles/${id}/photo_arriere`)).corps, derriere);
+  assert.deepEqual((await appeler('GET', `/api/bouteilles/${id}/photo`)).corps, JPEG);
+  assert.equal(photos(), 2);
   await appeler('DELETE', `/api/bouteilles/${id}`);
   assert.equal(photos(), 0);
 });

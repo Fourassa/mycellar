@@ -119,6 +119,34 @@ test("une photo déjà lue, même envoyée deux fois à la fois, ne refait pas d
   assert.equal(recues.length, 1);
 });
 
+test("les deux étiquettes d'une bouteille sont lues ensemble, en un seul appel", async (t) => {
+  const derriere = Buffer.concat([JPEG, Buffer.from([1])]);
+  const ensemble = Buffer.concat([JPEG, derriere]);
+  const adresse = `/api/etiquettes?devant=${JPEG.length}`;
+  const base64 = [JPEG, derriere].map((o) => o.toString('base64'));
+
+  const cloudflare = await preparer(t, parCloudflare, () => messageCloudflare(JSON.stringify(LUE)));
+  assert.equal((await cloudflare.appeler('POST', adresse, ensemble)).statut, 200);
+  assert.equal((await cloudflare.appeler('POST', adresse, ensemble)).statut, 200);
+  assert.equal(cloudflare.recues.length, 1);
+  assert.deepEqual(cloudflare.recues[0].corps.messages[1].content.map((c) => c.image_url?.url),
+    [...base64.map((o) => `data:image/jpeg;base64,${o}`), undefined]);
+  // L'étiquette de devant seule reste une autre lecture.
+  await cloudflare.appeler('POST', '/api/etiquettes', JPEG);
+  assert.equal(cloudflare.recues.length, 2);
+
+  for (const devant of [ensemble.length, 1.5, -1, 'x1']) {
+    const { statut } = await cloudflare.appeler('POST', `/api/etiquettes?devant=${devant}`, ensemble);
+    assert.equal(statut, 400, String(devant));
+  }
+  assert.equal((await cloudflare.appeler('POST', '/api/etiquettes?devant=5', ensemble)).statut, 415);
+  assert.equal(cloudflare.recues.length, 2);
+
+  const claude = await preparer(t, parClaude, () => messageClaude(LUE));
+  assert.equal((await claude.appeler('POST', adresse, ensemble)).statut, 200);
+  assert.deepEqual(claude.recues[0].corps.messages[0].content.map((c) => c.source?.data), [...base64, undefined]);
+});
+
 test("un échec n'est pas gardé, et le modèle de secours ne remplace pas un quota épuisé", async (t) => {
   const refus = (code) => ({ statut: 429, corps: { errors: [{ code }] } });
   const suite = [refus(3040), messageCloudflare(JSON.stringify(LUE)), refus(3036)];

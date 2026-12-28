@@ -22,6 +22,15 @@ export function trouverIdentique(bouteilles, fiche) {
   return bouteilles.find((b) => cle(b) === cle(fiche)) ?? null;
 }
 
+/** Ce que l'étiquette de devant n'a pas donné et que celle de derrière porte souvent, ou null. */
+export function manqueSurEtiquette(fiche) {
+  const manquants = (estVin(fiche)
+    ? [['domaine', 'le domaine'], ['appellation', "l'appellation"], ['millesime', 'le millésime']]
+    : [['domaine', 'la marque'], ['degre', 'le degré']])
+    .filter(([champ]) => !fiche[champ]).map(([, nom]) => nom);
+  return manquants.length ? manquants.join(', ').replace(/, ([^,]*)$/, ' et $1') : null;
+}
+
 export const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
 export const decrireAge = (age) => `${age} an${age > 1 ? 's' : ''}`;

@@ -20,3 +20,10 @@ test('un doublon est reconnu, pas un autre millésime ni un magnum', () => {
 test('le navigateur et le serveur connaissent les mêmes couleurs', () => {
   assert.deepEqual(navigateur.COULEURS, COULEURS);
 });
+
+test("ce qui manque sur l'étiquette de devant dépend du type de bouteille", () => {
+  assert.equal(navigateur.manqueSurEtiquette(VIN), null);
+  assert.equal(navigateur.manqueSurEtiquette({ ...VIN, millesime: null }), 'le millésime');
+  assert.equal(navigateur.manqueSurEtiquette({ type: 'vin' }), "le domaine, l'appellation et le millésime");
+  assert.equal(navigateur.manqueSurEtiquette({ type: 'whisky', domaine: 'Distillerie', degre: null }), 'le degré');
+});

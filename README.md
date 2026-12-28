@@ -4,12 +4,12 @@ Site web pour gérer une cave à vin, avec une place pour les whiskys, rhums et 
 
 ## Ce que fait le site
 
-- **Ajout par photo.** La photo de l'étiquette préremplit la fiche (domaine, appellation, millésime, couleur…). Les champs incertains sont signalés, et rien n'est enregistré sans relecture. Sans service de lecture configuré, la fiche se remplit à la main.
+- **Ajout par photo.** La photo de l'étiquette préremplit la fiche (domaine, appellation, millésime, couleur…). Si l'étiquette de devant ne dit pas tout, on ajoute celle de derrière : les deux sont lues ensemble. Les champs incertains sont signalés, et rien n'est enregistré sans relecture. Sans service de lecture configuré, la fiche se remplit à la main.
 - **Vins et autres bouteilles.** Une fiche est un vin par défaut. Elle peut aussi être un whisky, un rhum, un autre spiritueux ou « autre » (bière, cidre…), avec l'âge et le degré à la place de l'appellation et de la couleur.
 - **Entrées et sorties.** Chaque mouvement est daté, avec un motif facultatif. Le stock en découle.
 - **Conseils de garde.** Chaque vin est classé : à boire en priorité, à boire maintenant, à garder ou dépassé. L'estimation part de l'appellation, sinon de la région, sinon de la couleur, et peut être corrigée sur la fiche. Un spiritueux affiche des conseils de conservation à la place.
 - **Rangement.** La cave se découpe en zones, et chaque zone en cases (B3 = colonne B, ligne 3). Une zone se renomme, s'agrandit ou se réduit après coup ; la réduction est refusée tant qu'une bouteille occupe une case à enlever. Le mode « Déplacer des bouteilles » permet de déplacer ou d'échanger une ou plusieurs bouteilles sur le plan, y compris vers une autre zone.
-- **Remplissage d'une zone en photos.** Le site demande une case après l'autre (A1, B1, C1…) : on photographie, on répète la même bouteille ou on passe. Les étiquettes sont lues pendant qu'on continue, et les fiches se vérifient ensuite, une par une. En attendant, les photos restent sur l'appareil : le remplissage peut s'interrompre et reprendre sur ce même appareil. La caméra intégrée à la page demande une adresse en `https` ([règle des navigateurs](https://developer.mozilla.org/docs/Web/API/MediaDevices/getUserMedia)) ; sinon, le site ouvre l'appareil photo du téléphone.
+- **Remplissage d'une zone en photos.** Le site demande une case après l'autre (A1, B1, C1…) : on photographie, on répète la même bouteille ou on passe. L'étiquette de derrière s'ajoute sur le moment ou à la vérification. Les étiquettes sont lues pendant qu'on continue, et les fiches se vérifient ensuite, une par une. En attendant, les photos restent sur l'appareil : le remplissage peut s'interrompre et reprendre sur ce même appareil. La caméra intégrée à la page demande une adresse en `https` ([règle des navigateurs](https://developer.mozilla.org/docs/Web/API/MediaDevices/getUserMedia)) ; sinon, le site ouvre l'appareil photo du téléphone.
 - **Impression en PDF.** Le plan des zones montre chaque bouteille dans sa case, puis donne par ordre alphabétique les cases où la trouver. La liste reprend toutes les bouteilles en cave, avec quantité, conseil de garde, rangement et prix estimé.
 - **Valeur de la cave.** Le total additionne les prix saisis, avec leur source et leur date. Un prix de plus de 12 mois est signalé comme à revoir.
 - **Sur téléphone.** Le menu se place en bas de l'écran, les filtres de la liste se replient derrière un bouton et les plans se touchent au doigt.
@@ -62,13 +62,13 @@ Après une modification de `.env`, relancez `docker compose up -d`.
 
 ### Lecture des étiquettes
 
-La photo est envoyée au service choisi :
+La photo, ou les deux si l'étiquette de derrière est ajoutée, est envoyée au service choisi :
 
 - **Cloudflare Workers AI** : [créer le jeton et trouver l'identifiant de compte](https://developers.cloudflare.com/workers-ai/get-started/rest-api/), [quota gratuit et tarifs](https://developers.cloudflare.com/workers-ai/platform/pricing/). La consommation du jour se lit dans le [tableau de bord](https://dash.cloudflare.com/?to=/:account/ai/workers-ai).
   Si le modèle principal (Gemma 4) est saturé ou trop lent, un second modèle du même service, [Qwen 3.8](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/), prend le relais.
 - **API Claude**, payante : [obtenir une clé](https://platform.claude.com/docs/en/get-api-key).
 
-Renvoyer une photo déjà lue ne refait pas d'appel, tant que le site n'a pas redémarré.
+Renvoyer une photo déjà lue ne refait pas d'appel, tant que le site n'a pas redémarré. Les deux étiquettes d'une bouteille partent dans un même appel. Pendant le remplissage d'une zone, la dernière photo attend 10 secondes avant d'être lue, le temps d'y joindre celle de derrière.
 
 ### Accès par internet
 

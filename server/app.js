@@ -54,6 +54,22 @@ export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel =
   }
   const decrireCompte = ({ google_sub, ...compte }) => ({ ...compte, google: Boolean(google_sub), ...base.cave(compte).occupation() });
 
+  // Le nom de chaque adresse est aussi celui de la colonne.
+  const routesPhotos = ['photo', 'photo_arriere'].flatMap((face) => {
+    const motif = new RegExp(`^/api/bouteilles/(\\d+)/${face}$`);
+    return [
+      ['PUT', motif, async ({ req, cave, id }) => {
+        const octets = await corps(req, TAILLE_MAX);
+        return cave.enregistrerPhoto(id, face, octets, reconnaitre(octets).extension);
+      }],
+      ['GET', motif, ({ res, cave, id }) => {
+        const { nom, octets } = cave.lirePhoto(id, face);
+        res.setHeader('Content-Type', typeDuFichier(nom));
+        res.end(octets);
+      }],
+    ];
+  });
+
   // Sans quatrième élément, une route exige un compte et ne reçoit que la cave de ce compte.
   const routes = [
     ['GET', /^\/api\/connexion$/, ({ req }) => ({
@@ -147,12 +163,16 @@ export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel =
     ['DELETE', /^\/api\/admin\/comptes\/(\d+)$/, ({ id }) => effacerCompte(id), 'admin'],
 
     ['GET', /^\/api\/config$/, ({ compte }) => ({ lecture_etiquette: Boolean(lireEtiquette), compte: compte.id })],
-    ['POST', /^\/api\/etiquettes$/, async ({ req, compte }) => {
+    ['POST', /^\/api\/etiquettes$/, async ({ req, compte, recherche }) => {
       exigerType(req, 'image/');
       if (!lireEtiquette) throw new ErreurApi(503, "La lecture des étiquettes n'est pas configurée sur le serveur");
-      const octets = await corps(req, TAILLE_MAX);
-      const { type } = reconnaitre(octets);
-      return lire(octets, type, () => comptes.compterLecture(compte));
+      // Avec l'étiquette de derrière, les deux images se suivent et `devant` donne la taille de la première.
+      const devant = recherche.has('devant') && Number(recherche.get('devant'));
+      const octets = await corps(req, devant === false ? TAILLE_MAX : 2 * TAILLE_MAX);
+      if (devant !== false && !(Number.isInteger(devant) && devant > 0 && devant < octets.length)) throw new ErreurApi(400, 'Envoi des deux photos incomplet');
+      const morceaux = devant === false ? [octets] : [octets.subarray(0, devant), octets.subarray(devant)];
+      const photos = morceaux.map((photo) => ({ octets: photo, type: reconnaitre(photo).type }));
+      return lire(photos, () => comptes.compterLecture(compte));
     }],
     ['GET', /^\/api\/bouteilles$/, ({ cave }) => cave.lister()],
     ['POST', /^\/api\/bouteilles$/, async ({ req, cave }) => cave.creer(NouvelleFiche.parse(await corpsJson(req)))],
@@ -162,15 +182,7 @@ export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel =
     ['GET', /^\/api\/bouteilles\/(\d+)\/mouvements$/, ({ cave, id }) => cave.listerMouvements(id)],
     ['POST', /^\/api\/bouteilles\/(\d+)\/mouvements$/, async ({ req, cave, id }) =>
       cave.ajouterMouvement(id, Mouvement.parse(await corpsJson(req)))],
-    ['PUT', /^\/api\/bouteilles\/(\d+)\/photo$/, async ({ req, cave, id }) => {
-      const octets = await corps(req, TAILLE_MAX);
-      return cave.enregistrerPhoto(id, octets, reconnaitre(octets).extension);
-    }],
-    ['GET', /^\/api\/bouteilles\/(\d+)\/photo$/, ({ res, cave, id }) => {
-      const { nom, octets } = cave.lirePhoto(id);
-      res.setHeader('Content-Type', typeDuFichier(nom));
-      res.end(octets);
-    }],
+    ...routesPhotos,
     ['POST', /^\/api\/bouteilles\/(\d+)\/places$/, async ({ req, cave, id }) => cave.ranger(id, Place.parse(await corpsJson(req)))],
     ['POST', /^\/api\/bouteilles\/(\d+)\/rangement$/, async ({ req, cave, id }) =>
       cave.entrerEtRanger(id, Rangement.parse(await corpsJson(req)))],

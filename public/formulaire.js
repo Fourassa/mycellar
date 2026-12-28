@@ -109,6 +109,23 @@ export function formulaireFiche({ fiche = {}, aVerifier = [], premiereEntree = f
   return formulaire;
 }
 
+/**
+ * Retient ce qui est tapé dans le formulaire et y remet d'abord `saisie`, reprise d'un formulaire précédent :
+ * une nouvelle lecture ne doit pas effacer une correction faite à la main.
+ */
+export function garderSaisie(formulaire, saisie = {}) {
+  const reprise = { ...saisie };
+  const retenue = {};
+  formulaire.addEventListener('input', ({ target }) => { if (target.name) retenue[target.name] = target.value; });
+  for (const element of formulaire.elements) {
+    if (!element.name || !(element.name in reprise)) continue;
+    element.value = reprise[element.name];
+    element.closest('label').classList.remove('a-verifier');
+    for (const evenement of ['input', 'change']) element.dispatchEvent(new Event(evenement, { bubbles: true }));
+  }
+  return retenue;
+}
+
 /** Les champs vides valent null et les nombres sont convertis, comme l'attend l'API. */
 export function lireFormulaire(formulaire) {
   const donnees = {};

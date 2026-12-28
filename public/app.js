@@ -1,14 +1,14 @@
-import { api, URL_LISTE, URL_PLAN, urlPhoto } from './api.js';
+import { api, completerPhotos, URL_LISTE, URL_PLAN, urlPhoto } from './api.js';
 import { avisAttente } from './attente-vue.js';
 import { vueBienvenue, vueCompte, vueConnexion, vueInformations } from './compte-vue.js';
 import { annoncer, h, lienPdf, occuper } from './dom.js';
-import { aujourdhui, formulaireFiche, lireFormulaire } from './formulaire.js';
+import { aujourdhui, formulaireFiche, garderSaisie, lireFormulaire } from './formulaire.js';
 import { blocGarde, etiquetteGarde } from './garde-vue.js';
 import { boutonsPhoto, preparerPhoto } from './photo.js';
 import { blocRangement, resumeRangement, sortirDeLaCave, vueZone, vueZones } from './rangement-vue.js';
 import * as attente from './remplissage-file.js';
 import { vueRemplir, vueVerifier } from './remplissage-vue.js';
-import { contenance, correspond, COULEURS, decrireAge, decrireDegre, pluriel, resume, trouverIdentique } from './shared/bouteille.js';
+import { contenance, correspond, COULEURS, decrireAge, decrireDegre, manqueSurEtiquette, pluriel, resume, trouverIdentique } from './shared/bouteille.js';
 import { conseiller, STATUTS } from './shared/garde.js';
 import { aUnPrix, decrireEstimation, decrireValeur, estAReviser, formaterPrix, valeurCave } from './shared/prix.js';
 import { nombreARanger } from './shared/rangement.js';
@@ -199,26 +199,61 @@ async function vueCave() {
 }
 
 async function vueAjout() {
-  let photo = null;
-  let urlApercu = null;
+  const photos = { devant: null, arriere: null };
   let lecture = 0;
-  const apercu = h('img', { className: 'photo', alt: "Photo de l'étiquette", hidden: true });
+  let saisie = {};
+  const apercus = {
+    devant: h('img', { className: 'photo', alt: "Photo de l'étiquette", hidden: true }),
+    arriere: h('img', { className: 'photo', alt: "Photo de l'étiquette de derrière", hidden: true }),
+  };
   const etat = h('p', { role: 'status', className: 'discret' });
   const erreur = h('p', { className: 'erreur', role: 'alert' });
   const zoneFiche = h('div');
   const boutons = boutonsPhoto(surPhoto);
+  const ajouterArriere = boutonsPhoto(surArriere, "Ajouter l'étiquette de derrière", '');
+  const retirerArriere = h('button', { type: 'button', className: 'lien', onclick: () => changerArriere(null) }, 'Retirer celle de derrière');
+  const colonnePhotos = h('div', { className: 'bloc', hidden: true }, apercus.devant, apercus.arriere, ajouterArriere, h('div', {}, retirerArriere));
   const manuel = h('button', { className: 'lien', onclick: () => montrerFiche() }, 'Remplir la fiche à la main');
-  const relancer = h('button', { hidden: true, onclick: () => lirePhoto(++lecture) }, 'Relancer la lecture');
+  const relancer = h('button', { hidden: true, onclick: () => lirePhoto(++lecture, saisie) }, 'Relancer la lecture');
 
   if (!config.lecture_etiquette) {
     etat.textContent = "La lecture automatique n'est pas configurée sur le serveur. La photo sera gardée et la fiche se remplit à la main.";
   }
 
-  function montrerFiche(fiche, aVerifier) {
+  function montrerFiche(fiche, aVerifier, reprise) {
     manuel.hidden = true;
-    zoneFiche.replaceChildren(formulaireFiche({
+    const formulaire = formulaireFiche({
       fiche, aVerifier, premiereEntree: true, libelle: 'Enregistrer dans la cave', enregistrer,
-    }));
+    });
+    saisie = garderSaisie(formulaire, reprise);
+    zoneFiche.replaceChildren(formulaire);
+  }
+
+  function garderPhoto(face, photo) {
+    photos[face] = photo;
+    const apercu = apercus[face];
+    if (apercu.src) URL.revokeObjectURL(apercu.src);
+    if (photo) apercu.src = URL.createObjectURL(photo);
+    else apercu.removeAttribute('src');
+    apercu.hidden = !photo;
+    colonnePhotos.hidden = !photos.devant;
+    retirerArriere.hidden = !photos.arriere;
+    ajouterArriere.firstChild.firstChild.textContent = photos.arriere ? "Refaire l'étiquette de derrière" : "Ajouter l'étiquette de derrière";
+  }
+
+  async function surArriere(fichier) {
+    erreur.textContent = '';
+    try {
+      await changerArriere(await preparerPhoto(fichier));
+    } catch (e) {
+      erreur.textContent = e.message;
+    }
+  }
+
+  /** Les deux étiquettes sont relues ensemble, sans perdre ce qui a déjà été tapé. */
+  async function changerArriere(photo) {
+    garderPhoto('arriere', photo);
+    if (config.lecture_etiquette) await lirePhoto(++lecture, saisie);
   }
 
   async function surPhoto(fichier) {
@@ -229,11 +264,7 @@ async function vueAjout() {
     try {
       const prete = await preparerPhoto(fichier);
       if (numero !== lecture) return;
-      photo = prete;
-      if (urlApercu) URL.revokeObjectURL(urlApercu);
-      urlApercu = URL.createObjectURL(photo);
-      apercu.src = urlApercu;
-      apercu.hidden = false;
+      garderPhoto('devant', prete);
       etat.textContent = '';
     } catch (e) {
       if (numero !== lecture) return;
@@ -245,17 +276,19 @@ async function vueAjout() {
     else if (!zoneFiche.firstChild) montrerFiche();
   }
 
-  async function lirePhoto(numero) {
+  async function lirePhoto(numero, reprise) {
     erreur.textContent = '';
     relancer.hidden = true;
     try {
-      etat.textContent = "Lecture de l'étiquette…";
-      const { fiche, a_verifier } = await api.lireEtiquette(photo);
+      etat.textContent = photos.arriere ? 'Lecture des deux étiquettes…' : "Lecture de l'étiquette…";
+      const { fiche, a_verifier } = await api.lireEtiquette(photos.devant, photos.arriere);
       if (numero !== lecture) return;
       etat.textContent = a_verifier.length
         ? 'Fiche préremplie. Vérifiez en priorité les champs en jaune.'
         : 'Fiche préremplie. Relisez-la avant de l’enregistrer.';
-      montrerFiche(fiche, a_verifier);
+      const manque = !photos.arriere && manqueSurEtiquette(fiche);
+      if (manque) etat.textContent += ` Il manque ${manque} : l'étiquette de derrière peut aider.`;
+      montrerFiche(fiche, a_verifier, reprise);
     } catch (e) {
       if (numero !== lecture) return;
       etat.textContent = '';
@@ -280,12 +313,10 @@ async function vueAjout() {
   async function terminer(bouteille, message) {
     // La fiche est déjà enregistrée : un échec de la photo ne doit pas inviter à la recréer.
     let suite = message;
-    if (photo && !bouteille.photo) {
-      try {
-        await api.envoyerPhoto(bouteille.id, photo);
-      } catch {
-        suite = `${message}, mais la photo n'a pas pu être envoyée`;
-      }
+    try {
+      await completerPhotos(bouteille, photos);
+    } catch {
+      suite = `${message}, mais ${photos.arriere ? "les photos n'ont pas toutes" : "la photo n'a pas"} pu être envoyée${photos.arriere ? 's' : ''}`;
     }
     annoncer(suite);
     aller(`#/bouteille/${bouteille.id}`);
@@ -317,7 +348,7 @@ async function vueAjout() {
   return [
     h('h1', {}, 'Ajouter une bouteille'),
     h('div', { className: 'bloc' }, boutons, etat, erreur, h('div', {}, relancer), h('div', {}, manuel)),
-    h('div', { className: 'avec-photo' }, apercu, zoneFiche),
+    h('div', { className: 'avec-photo' }, colonnePhotos, zoneFiche),
   ];
 }
 
@@ -336,15 +367,17 @@ async function vueFiche(id) {
     ['Notes', b.notes],
   ].filter(([, valeur]) => valeur);
 
-  const changerPhoto = boutonsPhoto(async (fichier) => {
+  const envoyer = (face) => async (fichier) => {
     erreurPhoto.textContent = '';
     try {
-      await api.envoyerPhoto(b.id, await preparerPhoto(fichier));
+      await api.envoyerPhoto(b.id, await preparerPhoto(fichier), face);
       afficher();
     } catch (erreur) {
       erreurPhoto.textContent = erreur.message;
     }
-  });
+  };
+  const changerPhoto = boutonsPhoto(envoyer('photo'));
+  const changerArriere = boutonsPhoto(envoyer('photo_arriere'), "Photographier l'étiquette de derrière", '');
   const suppression = h('button', { className: 'lien danger', onclick: confirmer }, 'Supprimer la fiche');
   function confirmer() {
     const erreur = h('p', { className: 'erreur', role: 'alert' });
@@ -371,7 +404,10 @@ async function vueFiche(id) {
     h('div', { className: 'avec-photo' },
       h('div', { className: 'bloc' },
         b.photo && h('img', { className: 'photo', src: urlPhoto(b), alt: `Étiquette de ${b.domaine}` }),
+        b.photo_arriere && h('img', { className: 'photo', src: urlPhoto(b, 'photo_arriere'), alt: `Étiquette de derrière de ${b.domaine}` }),
         b.photo ? h('details', {}, h('summary', {}, 'Changer la photo'), changerPhoto) : changerPhoto,
+        (b.photo || b.photo_arriere) && h('details', {},
+          h('summary', {}, b.photo_arriere ? 'Changer celle de derrière' : "Ajouter l'étiquette de derrière"), changerArriere),
         erreurPhoto),
       h('div', { className: 'bloc' },
         h('dl', {}, infos.flatMap(([nom, valeur]) => [h('dt', {}, nom), h('dd', {}, String(valeur))])),

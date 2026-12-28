@@ -40,6 +40,7 @@ test('aucune route ne donne accès à la cave d’un autre, pas même à l’adm
       ['GET', fiche], ['PUT', fiche, { ...VIN, domaine: 'Volé' }], ['DELETE', fiche],
       ['GET', `${fiche}/mouvements`], ['POST', `${fiche}/mouvements`, { type: 'sortie', nombre: 1 }],
       ['GET', `${fiche}/photo`], ['PUT', `${fiche}/photo`, JPEG],
+      ['GET', `${fiche}/photo_arriere`], ['PUT', `${fiche}/photo_arriere`, JPEG],
       ['POST', `${fiche}/places`, { zone_id: zone.id, colonne: 2, ligne: 2 }],
       ['DELETE', `${fiche}/places/${vin.places[0].id}`],
       ['DELETE', `/api/bouteilles/${sien.id}/places/${vin.places[0].id}`],
@@ -208,8 +209,8 @@ test('la cave existante passe entière au compte administrateur', async (t) => {
   const copie = new DatabaseSync(path.join(dossier, 'cave-avant-comptes.sqlite'), { readOnly: true });
   for (const [table, lignes] of avant) assert.deepEqual(contenu(copie, table), lignes, table);
   copie.close();
-  // Ajoutés par 006-types.sql : une ancienne fiche est un vin.
-  const NOUVEAUX_CHAMPS = { type: 'vin', age: null, degre: null };
+  // Ajoutés par 006-types.sql, où une ancienne fiche est un vin, et par 007-photo-arriere.sql.
+  const NOUVEAUX_CHAMPS = { type: 'vin', age: null, degre: null, photo_arriere: null };
   const apres = new DatabaseSync(path.join(dossier, 'cave.sqlite'), { readOnly: true });
   for (const [table, lignes] of avant) {
     const gardees = lignes.filter((l) => l.id !== 7 && l.bouteille_id !== 7);
