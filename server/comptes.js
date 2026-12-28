@@ -78,6 +78,12 @@ export function creerComptes(db) {
     fermerSession: (jeton) => db.prepare('DELETE FROM sessions WHERE empreinte = ?').run(empreinte(jeton ?? '')),
     fermerSessions: (id) => db.prepare('DELETE FROM sessions WHERE compte_id = ?').run(id),
 
+    /** Signe les cookies d'appareil : gardée en base, sinon chaque redémarrage les annulerait. */
+    cleAppareils() {
+      db.prepare("INSERT OR IGNORE INTO reglages VALUES ('cle_appareils', ?)").run(crypto.randomBytes(32).toString('base64url'));
+      return Buffer.from(reglage('cle_appareils'), 'base64url');
+    },
+
     reglages,
     regler(valeurs) {
       const ecrire = db.prepare('INSERT INTO reglages VALUES (?, ?) ON CONFLICT (nom) DO UPDATE SET valeur = excluded.valeur');

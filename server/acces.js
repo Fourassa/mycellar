@@ -17,18 +17,24 @@ export function regrouper(adresse) {
  */
 export function creerLimiteur({ fenetre = 15 * 60 * 1000, max, maxCanal = Infinity }) {
   const essais = new Map();
+  let menage = 0;
   const compteurs = (canal, cle) => [[`${canal} ${cle}`, max], [canal, maxCanal]];
 
   return {
     /** À appeler avant l'essai, pour que des envois simultanés ne passent pas sous la limite. */
     prendre(canal, cle) {
       const maintenant = Date.now();
-      for (const [nom, e] of essais) if (e.fin < maintenant) essais.delete(nom);
-      if (compteurs(canal, cle).some(([nom, limite]) => essais.get(nom)?.nombre >= limite)) {
+      const encours = (nom) => (essais.get(nom)?.fin >= maintenant ? essais.get(nom) : null);
+      // Une fois par minute suffit : la liste peut être longue pendant une attaque répartie.
+      if (maintenant > menage) {
+        for (const [nom, e] of essais) if (e.fin < maintenant) essais.delete(nom);
+        menage = maintenant + 60 * 1000;
+      }
+      if (compteurs(canal, cle).some(([nom, limite]) => encours(nom)?.nombre >= limite)) {
         throw new ErreurApi(429, "Trop d'essais. Réessayez plus tard.");
       }
       for (const [nom] of compteurs(canal, cle)) {
-        const suivi = essais.get(nom) ?? { nombre: 0, fin: maintenant + fenetre };
+        const suivi = encours(nom) ?? { nombre: 0, fin: maintenant + fenetre };
         suivi.nombre += 1;
         essais.set(nom, suivi);
       }
@@ -46,8 +52,7 @@ export const egal = (a, b) => {
 };
 
 /** Petites données confiées au navigateur, qui ne peut pas les modifier. */
-export function creerScelleur() {
-  const cle = crypto.randomBytes(32);
+export function creerScelleur(cle = crypto.randomBytes(32)) {
   const signer = (usage, contenu) => crypto.createHmac('sha256', cle).update(`${usage} ${contenu}`).digest('base64url');
   return {
     sceller(usage, donnees, duree) {

@@ -38,6 +38,17 @@ test('un plafond global arrête une attaque répartie, sans fermer le réseau lo
   essais.prendre('local', '192.0.2.1');
 });
 
+test('une limite atteinte se libère à la fin du délai', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1e12 });
+  const essais = creerLimiteur({ max: 1, fenetre: 90_000 });
+  essais.prendre('internet', 'a');
+  t.mock.timers.tick(61_000);
+  essais.prendre('internet', 'b');
+  assert.throws(() => essais.prendre('internet', 'a'), /Trop d'essais/);
+  t.mock.timers.tick(30_000);
+  essais.prendre('internet', 'a');
+});
+
 test('réussir une fois ne remet pas les essais à zéro', async (t) => {
   const { appeler } = await demarrer(t);
   for (let i = 0; i < 9; i++) await essayer(appeler);

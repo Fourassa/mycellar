@@ -5,6 +5,7 @@ import { ErreurApi } from './erreurs.js';
 const MINUTE = 60 * 1000;
 export const DUREE_OAUTH = 10 * MINUTE;
 export const DUREE_INSCRIPTION = 30 * MINUTE;
+export const DUREE_APPAREIL = 180 * 24 * 60 * MINUTE;
 const DUREE_CODE = 10 * MINUTE;
 const ESSAIS_PAR_CODE = 5;
 
@@ -14,16 +15,24 @@ const ESSAIS_PAR_CODE = 5;
  */
 export function creerConnexion({ comptes, motDePasse, google = null, courriel = null }) {
   const scelleur = creerScelleur();
+  const appareils = creerScelleur(comptes.cleAppareils());
   const essais = creerLimiteur({ max: 10, maxCanal: 200 });
-  const retours = creerLimiteur({ max: 30, maxCanal: 1000 });
+  // Sans plafond commun, qu'un inconnu pourrait remplir pour bloquer tout le monde :
+  // chaque code a déjà ses propres essais, et Google vérifie lui-même qui se présente.
+  const saisies = creerLimiteur({ max: 10 });
+  const retours = creerLimiteur({ max: 30 });
   const envois = creerLimiteur({ fenetre: 60 * MINUTE, max: 10, maxCanal: 60 });
   const envoisParAdresse = creerLimiteur({ fenetre: 60 * MINUTE, max: 5 });
+  const envoisParAppareil = creerLimiteur({ fenetre: 60 * MINUTE, max: 5 });
   const codes = new Map();
 
   /** Une fois l'administrateur relié à Google, le mot de passe ne sert plus que chez lui. */
   const motDePasseAccepte = (canal) => canal === 'local' || !comptes.administrateur().google_sub;
 
-  const admettre = (compte) => ({ jeton: comptes.ouvrirSession(compte.id) });
+  const admettre = (compte) => ({
+    jeton: comptes.ouvrirSession(compte.id),
+    appareil: appareils.sceller('appareil', { compte: compte.id }, DUREE_APPAREIL),
+  });
   function preinscrire(identite) {
     comptes.verifierPlace();
     return { inscription: scelleur.sceller('inscription', identite, DUREE_INSCRIPTION) };
@@ -70,10 +79,18 @@ export function creerConnexion({ comptes, motDePasse, google = null, courriel = 
       return preinscrire({ sub: identite.sub, courriel: identite.courriel });
     },
 
-    /** La réponse est la même que l'adresse soit connue ou non. */
-    demanderCode(destinataire, adresse, canal) {
-      envois.prendre(canal, adresse);
-      envoisParAdresse.prendre('courriel', destinataire);
+    /**
+     * La réponse est la même que l'adresse soit connue ou non. `appareil` est le cookie laissé par une
+     * connexion réussie : il donne ses propres envois à ce compte, hors de portée des inconnus.
+     */
+    demanderCode(destinataire, adresse, canal, appareil) {
+      const connu = appareils.ouvrir('appareil', appareil)?.compte;
+      if (connu && comptes.parCourriel(destinataire)?.id === connu) {
+        envoisParAppareil.prendre('appareil', connu);
+      } else {
+        envois.prendre(canal, adresse);
+        envoisParAdresse.prendre('courriel', destinataire);
+      }
       for (const [cle, c] of codes) if (c.fin < Date.now()) codes.delete(cle);
       const demande = crypto.randomUUID();
       if (comptes.parCourriel(destinataire) || comptes.reglages().inscriptions_ouvertes) {
@@ -85,14 +102,14 @@ export function creerConnexion({ comptes, motDePasse, google = null, courriel = 
       return { demande };
     },
     parCode({ demande, code }, adresse, canal) {
-      essais.prendre(canal, adresse);
+      saisies.prendre(canal, adresse);
       const attendu = codes.get(demande);
       if (attendu) attendu.essais += 1;
       if (!attendu || attendu.fin < Date.now() || attendu.essais > ESSAIS_PAR_CODE || !egal(code.replace(/\s/g, ''), attendu.code)) {
         throw new ErreurApi(400, 'Code incorrect ou expiré');
       }
       codes.delete(demande);
-      essais.rendre(canal, adresse);
+      saisies.rendre(canal, adresse);
       const compte = comptes.parCourriel(attendu.destinataire);
       return compte ? admettre(compte) : preinscrire({ courriel: attendu.destinataire });
     },
