@@ -1,5 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import crypto from 'node:crypto';
+import { setTimeout as attendre } from 'node:timers/promises';
 import { z } from 'zod';
 import { garderChampsDuType, TYPES } from '../public/shared/types.js';
 import { ErreurApi } from './erreurs.js';
@@ -52,12 +54,34 @@ export function choisirLecteur(env) {
   return creerLecteurClaude({ cle: ANTHROPIC_API_KEY, modele: MODELE_ETIQUETTE || undefined, baseURL: ANTHROPIC_BASE_URL || undefined });
 }
 
+/**
+ * Garde les dernières lectures réussies : renvoyer la même photo ne refait pas d'appel.
+ * `compter` n'est exécuté que pour un vrai appel, et peut le refuser.
+ */
+export function avecMemoire(lire, taille = 200) {
+  const lectures = new Map();
+  return function lireEtiquette(octets, type, compter) {
+    const empreinte = crypto.createHash('sha256').update(octets).digest('hex');
+    const connue = lectures.get(empreinte);
+    if (connue) return connue;
+    compter();
+    const lecture = lire(octets, type);
+    lectures.set(empreinte, lecture);
+    if (lectures.size > taille) lectures.delete(lectures.keys().next().value);
+    lecture.catch(() => {
+      if (lectures.get(empreinte) === lecture) lectures.delete(empreinte);
+    });
+    return lecture;
+  };
+}
+
 /** Lecture par Cloudflare Workers AI, avec son API compatible OpenAI. */
 export function creerLecteurCloudflare({
   compte,
   jeton,
   modele = '@cf/google/gemma-4-26b-a4b-it',
   baseURL = 'https://api.cloudflare.com/client/v4',
+  attentes = [2000, 5000],
 }) {
   const url = `${baseURL}/accounts/${encodeURIComponent(compte)}/ai/v1/chat/completions`;
   // Les bornes ajoutées par zod aux entiers n'apportent rien au modèle.
@@ -69,38 +93,46 @@ export function creerLecteurCloudflare({
   });
 
   return async function lireEtiquette(octets, type) {
+    const requete = {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${jeton}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: modele,
+        // Une fiche tient en 300 tokens environ : le plafond évite qu'une réponse qui dérape use le quota.
+        max_completion_tokens: 800,
+        temperature: 0,
+        chat_template_kwargs: { enable_thinking: false },
+        messages: [
+          { role: 'system', content: CONSIGNE },
+          {
+            role: 'user',
+            content: [
+              { type: 'image_url', image_url: { url: `data:${type};base64,${octets.toString('base64')}`, detail: 'high' } },
+              { type: 'text', text: DEMANDE },
+            ],
+          },
+        ],
+        response_format: { type: 'json_schema', json_schema: { name: 'etiquette', schema, strict: true } },
+      }),
+      // Pour tous les essais ensemble : le navigateur attend.
+      signal: AbortSignal.timeout(60_000),
+    };
     let reponse;
     let corps;
     try {
-      reponse = await fetch(url, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${jeton}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: modele,
-          max_completion_tokens: 2000,
-          temperature: 0,
-          chat_template_kwargs: { enable_thinking: false },
-          messages: [
-            { role: 'system', content: CONSIGNE },
-            {
-              role: 'user',
-              content: [
-                { type: 'image_url', image_url: { url: `data:${type};base64,${octets.toString('base64')}`, detail: 'high' } },
-                { type: 'text', text: DEMANDE },
-              ],
-            },
-          ],
-          response_format: { type: 'json_schema', json_schema: { name: 'etiquette', schema, strict: true } },
-        }),
-        signal: AbortSignal.timeout(60_000),
-      });
-      corps = await reponse.text();
+      for (let essai = 0; ; essai++) {
+        reponse = await fetch(url, requete);
+        corps = await reponse.text();
+        if (essai >= attentes.length || !estSature(reponse.status, corps)) break;
+        await attendre(attentes[essai], undefined, { signal: requete.signal });
+      }
     } catch (erreur) {
       console.error("Échec de la lecture d'étiquette :", erreur.message);
       throw new ErreurApi(503, 'Le service de lecture est injoignable. Remplissez la fiche à la main.');
     }
     if (!reponse.ok) throw traduireCloudflare(reponse.status, corps);
 
+    noterConsommation(corps);
     const lecture = extraire(corps);
     if (!lecture) {
       console.error("Lecture d'étiquette inexploitable");
@@ -108,6 +140,16 @@ export function creerLecteurCloudflare({
     }
     return enFiche(lecture);
   };
+}
+
+/** Permet de comparer la consommation réelle au quota, sans rien garder du contenu de la photo. */
+function noterConsommation(corps) {
+  try {
+    const { prompt_tokens, completion_tokens } = JSON.parse(corps).usage;
+    console.log(`Lecture d'étiquette : ${prompt_tokens} tokens envoyés, ${completion_tokens} reçus`);
+  } catch {
+    // Information facultative.
+  }
 }
 
 /** Le format demandé n'est pas garanti par le service : la réponse est revérifiée ici. */
@@ -121,17 +163,21 @@ function extraire(corps) {
   }
 }
 
+// https://developers.cloudflare.com/workers-ai/platform/errors/
+// 4006 n'y figure pas, mais des utilisateurs le reçoivent pour le même motif que 3036.
+const estQuotaEpuise = (statut, corps) => statut === 429 && /\b(3036|4006)\b|daily free allocation/.test(corps);
+const estSature = (statut, corps) => (statut === 429 && !estQuotaEpuise(statut, corps)) || statut === 503;
+
 function traduireCloudflare(statut, corps) {
   console.error("Échec de la lecture d'étiquette :", statut, corps.slice(0, 500));
   if (statut === 401 || statut === 403) {
     return new ErreurApi(502, 'Le jeton Cloudflare est refusé. Vérifiez la configuration du serveur.');
   }
-  // 3036 : quota gratuit du jour épuisé. https://developers.cloudflare.com/workers-ai/platform/errors/
-  if (statut === 429 && /\b3036\b/.test(corps)) {
-    return new ErreurApi(503, 'Le quota gratuit du jour est épuisé. Réessayez demain ou remplissez la fiche à la main.');
+  if (estQuotaEpuise(statut, corps)) {
+    return new ErreurApi(503, 'Cloudflare annonce que son quota gratuit du jour est épuisé. Il repart à minuit, heure universelle. Remplissez la fiche à la main.');
   }
-  if (statut === 429 || statut === 503) {
-    return new ErreurApi(503, 'Le service de lecture est saturé. Réessayez dans une minute.');
+  if (estSature(statut, corps)) {
+    return new ErreurApi(503, "Cloudflare est saturé pour le moment, ce n'est pas votre quota. Réessayez dans une minute.");
   }
   return new ErreurApi(502, ILLISIBLE);
 }

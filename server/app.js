@@ -7,6 +7,7 @@ import { LIMITES } from './base.js';
 import { DUREE_SESSION, LECTURES_PAR_JOUR } from './comptes.js';
 import { DUREE_INSCRIPTION, DUREE_OAUTH } from './connexion.js';
 import { ErreurApi } from './erreurs.js';
+import { avecMemoire } from './etiquette.js';
 import { Code, Courriel, Deplacements, Fiche, Mouvement, NouvelleFiche, Place, Reglages, Zone } from './fiche.js';
 import { reconnaitre, TAILLE_MAX, typeDuFichier } from './image.js';
 import { INFORMATIONS_PROPOSEES } from './informations.js';
@@ -26,6 +27,7 @@ const TYPES = {
  * Là seulement, l'adresse du visiteur annoncée par Cloudflare est crue et le HTTPS est certain.
  */
 export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel = false }) {
+  const lire = lireEtiquette && avecMemoire(lireEtiquette);
   const { comptes } = base;
   const { google, courriel } = connexion;
   const canal = tunnel ? 'internet' : 'local';
@@ -150,8 +152,7 @@ export function creerApp({ base, connexion, lireEtiquette, site = null, tunnel =
       if (!lireEtiquette) throw new ErreurApi(503, "La lecture des étiquettes n'est pas configurée sur le serveur");
       const octets = await corps(req, TAILLE_MAX);
       const { type } = reconnaitre(octets);
-      comptes.compterLecture(compte);
-      return lireEtiquette(octets, type);
+      return lire(octets, type, () => comptes.compterLecture(compte));
     }],
     ['GET', /^\/api\/bouteilles$/, ({ cave }) => cave.lister()],
     ['POST', /^\/api\/bouteilles$/, async ({ req, cave }) => cave.creer(NouvelleFiche.parse(await corpsJson(req)))],
