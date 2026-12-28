@@ -6,7 +6,7 @@ import { regrouper } from './acces.js';
 import { creerAtelierPdf } from './atelier-pdf.js';
 import { LIMITES } from './base.js';
 import { DUREE_SESSION, LECTURES_PAR_JOUR } from './comptes.js';
-import { DUREE_INSCRIPTION, DUREE_OAUTH } from './connexion.js';
+import { DUREE_APPAREIL, DUREE_INSCRIPTION, DUREE_OAUTH } from './connexion.js';
 import { ErreurApi } from './erreurs.js';
 import { avecMemoire } from './etiquette.js';
 import { Code, Courriel, Deplacements, Fiche, Fusion, Mouvement, NouvelleFiche, Place, Rangement, Reglages, Zone } from './fiche.js';
@@ -37,8 +37,9 @@ export function creerApp({ base, connexion, lireEtiquette, fabriquerPdf = creerA
   const surLeSite = (req) => Boolean(site) && req.headers.host === new URL(site).host;
 
   const poser = (req, res, nom, valeur, duree) => res.appendHeader('Set-Cookie', cookie(nom, valeur, duree, enHttps(req)));
-  function admettre(req, res, { jeton, inscription }) {
+  function admettre(req, res, { jeton, appareil, inscription }) {
     if (jeton) poser(req, res, 'session', jeton, DUREE_SESSION);
+    if (appareil) poser(req, res, 'appareil', appareil, DUREE_APPAREIL);
     poser(req, res, 'inscription', inscription ?? '', inscription ? DUREE_INSCRIPTION : 0);
     return { a_inscrire: Boolean(inscription) };
   }
@@ -108,7 +109,7 @@ export function creerApp({ base, connexion, lireEtiquette, fabriquerPdf = creerA
     ['POST', /^\/api\/courriel$/, async ({ req }) => {
       const { courriel: destinataire } = Courriel.parse(await corpsJson(req));
       if (!courriel) throw new ErreurApi(503, "L'envoi de codes n'est pas configuré");
-      return connexion.demanderCode(destinataire, visiteur(req), canal);
+      return connexion.demanderCode(destinataire, visiteur(req), canal, lireCookie(req, 'appareil'));
     }, 'public'],
     ['POST', /^\/api\/courriel\/code$/, async ({ req, res }) =>
       admettre(req, res, connexion.parCode(Code.parse(await corpsJson(req)), visiteur(req), canal)), 'public'],
@@ -140,6 +141,7 @@ export function creerApp({ base, connexion, lireEtiquette, fabriquerPdf = creerA
     ['DELETE', /^\/api\/compte$/, ({ req, res, compte }) => {
       effacerCompte(compte.id);
       poser(req, res, 'session', '', 0);
+      poser(req, res, 'appareil', '', 0);
     }],
 
     ['GET', /^\/api\/admin$/, () => ({

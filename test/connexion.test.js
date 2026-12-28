@@ -196,6 +196,44 @@ test('e-mail : cinq erreurs annulent le code, et les envois sont limités', asyn
   assert.equal(envoyes.length, 5);
 });
 
+test('e-mail : des inconnus ne privent pas de code un appareil déjà connecté', async (t) => {
+  const { visiteur, membre, envoyes, demander, entrer } = await preparerCourriel(t);
+  membre('alice@exemple.fr');
+  membre('bob@exemple.fr');
+  const alice = visiteur();
+  const { corps: { demande } } = await demander(alice, 'alice@exemple.fr');
+  await entrer(alice, demande, envoyes[0].code);
+  await alice.appeler('DELETE', '/api/session');
+
+  const inconnu = visiteur();
+  for (let i = 0; i < 4; i++) await demander(inconnu, 'alice@exemple.fr', `198.51.100.${i}`);
+  assert.equal((await demander(inconnu, 'alice@exemple.fr', '198.51.100.9')).statut, 429);
+  for (let i = 0; i < 80; i++) await demander(inconnu, `x${i}@exemple.fr`, `203.0.113.${100 + (i % 10)}`);
+  assert.equal((await demander(inconnu, 'y@exemple.fr', '192.0.2.9')).statut, 429);
+
+  const { statut, corps } = await demander(alice, 'alice@exemple.fr', '192.0.2.1');
+  assert.equal(statut, 200);
+  assert.deepEqual((await entrer(alice, corps.demande, envoyes.at(-1).code, '192.0.2.1')).corps, { a_inscrire: false });
+  // Le cookie ne sert que pour son propre compte, et reste limité.
+  assert.equal((await demander(alice, 'bob@exemple.fr', '192.0.2.1')).statut, 429);
+  for (let i = 0; i < 4; i++) assert.equal((await demander(alice, 'alice@exemple.fr', '192.0.2.1')).statut, 200);
+  assert.equal((await demander(alice, 'alice@exemple.fr', '192.0.2.1')).statut, 429);
+  inconnu.cookies.set('mycellar_appareil', `${Buffer.from(JSON.stringify({ compte: 2, fin: 9e15 })).toString('base64url')}.faux`);
+  assert.equal((await demander(inconnu, 'alice@exemple.fr', '192.0.2.2')).statut, 429);
+});
+
+test('e-mail : des codes faux envoyés de partout ne bloquent pas les autres visiteurs', async (t) => {
+  const { visiteur, membre, envoyes, demander, entrer } = await preparerCourriel(t);
+  membre('alice@exemple.fr');
+  const inconnu = visiteur();
+  for (let i = 0; i < 250; i++) await entrer(inconnu, 'x', '0', `198.51.100.${i}`);
+  for (let i = 0; i < 10; i++) await entrer(inconnu, 'x', '0', '203.0.113.7');
+  assert.equal((await entrer(inconnu, 'x', '0', '203.0.113.7')).statut, 429);
+  const alice = visiteur();
+  const { corps: { demande } } = await demander(alice, 'alice@exemple.fr');
+  assert.equal((await entrer(alice, demande, envoyes[0].code)).statut, 200);
+});
+
 test('e-mail : inscriptions fermées, la réponse ne dit pas si une adresse est connue', async (t) => {
   const { visiteur, membre, base, envoyes, demander } = await preparerCourriel(t);
   membre('alice@exemple.fr');
