@@ -83,7 +83,7 @@ export function resumerPlaces(b) {
 /** Document A4 en paysage, avec une position courante `y` et un pied de page numéroté. */
 function ouvrir(titre) {
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 0, bufferPages: true, font: NORMAL, lang: 'fr-FR', info: { Title: titre } });
-  const date = new Date().toLocaleDateString('fr-FR', { dateStyle: 'long', timeZone: 'Europe/Paris' });
+  const date = new Date().toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Paris' });
   const largeur = doc.page.width - 2 * MARGE;
   const bas = doc.page.height - MARGE - PIED;
   let y = MARGE;
