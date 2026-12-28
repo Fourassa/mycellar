@@ -177,7 +177,7 @@ export async function vueZone(id) {
   const consultation = h('div', { className: 'bloc' });
   const deplacement = h('div', { className: 'zone-deplacement' });
   const boutonDeplacer = h('button', { onclick: () => deplacer() }, 'Déplacer des bouteilles');
-  const boutonReglages = h('button', { 'aria-expanded': 'false', onclick: () => montrerReglages(reglages.hidden) }, 'Agrandir ou réduire');
+  const boutonReglages = h('button', { 'aria-expanded': 'false', onclick: () => montrerReglages(reglages.hidden) }, 'Renommer ou redimensionner');
   let zone;
   let zones;
   let bouteilles;
@@ -225,7 +225,7 @@ export async function vueZone(id) {
     }
     formulaire.addEventListener('input', verifier);
     reglages.replaceChildren(
-      h('h2', {}, 'Taille et nom de la zone'),
+      h('h2', {}, 'Nom et taille de la zone'),
       h('p', { className: 'discret' }, 'Les cases sont ajoutées ou enlevées à droite et en bas. Aucune bouteille rangée ne change de place.'),
       formulaire, obstacle, boutonSuppression(zone));
     verifier();
