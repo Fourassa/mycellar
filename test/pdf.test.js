@@ -39,7 +39,7 @@ test('les deux PDF se téléchargent avec un compte', async (t) => {
   for (const nom of ['plan', 'liste']) {
     const { statut, entetes, corps } = await appeler('GET', `/api/${nom}.pdf`);
     assert.deepEqual([statut, entetes.get('content-type'), corps.subarray(0, 5).toString()], [200, 'application/pdf', '%PDF-']);
-    assert.match(entetes.get('content-disposition'), /^inline; filename="[a-z-]+-\d{4}-\d\d-\d\d\.pdf"$/);
+    assert.match(entetes.get('content-disposition'), /^inline; filename="[a-z-]+-\d{4}-\d\d-\d\d-\d\dh\d\dm\d\d\.pdf"$/);
   }
 });
 
@@ -72,4 +72,23 @@ test('un PDF trop long ou en échec est abandonné sans bloquer les suivants', a
   const fabriquer = creerAtelierPdf();
   await assert.rejects(fabriquer(1, 'plan', () => ({ zones: null, bouteilles: null })), { statut: 503 });
   assert.equal(Buffer.from(await fabriquer(1, 'plan', vide)).subarray(0, 5).toString(), '%PDF-');
+});
+
+test('des membres qui demandent leur plan en même temps reçoivent chacun le leur', async (t) => {
+  const site = await demarrer(t);
+  const membres = [];
+  for (let n = 1; n <= 3; n++) {
+    const client = site.membre(`m${n}@exemple.fr`);
+    await client.appeler('POST', '/api/zones', { nom: 'Cave', lignes: 100, colonnes: 26 });
+    const [{ id }] = (await client.appeler('GET', '/api/zones')).corps;
+    // Une page par bloc occupé : le nombre de pages dit de quelle cave vient le PDF.
+    const places = Array.from({ length: n }, (_, i) => ({ zone_id: id, colonne: 1, ligne: i * 10 + 1 }));
+    await client.appeler('POST', '/api/bouteilles', { domaine: 'X', quantite: n, places });
+    membres.push(client);
+  }
+  const seuls = [];
+  for (const client of membres) seuls.push(nombreDePages((await client.appeler('GET', '/api/plan.pdf')).corps));
+  assert.equal(new Set(seuls).size, 3);
+  const ensemble = await Promise.all(membres.map((client) => client.appeler('GET', '/api/plan.pdf')));
+  assert.deepEqual(ensemble.map((r) => nombreDePages(r.corps)), seuls);
 });

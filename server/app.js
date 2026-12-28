@@ -255,9 +255,12 @@ function envoyerPhoto(res, { nom, octets }) {
   res.end(octets);
 }
 
-/** Affiché dans le navigateur, qui propose ensuite de l'imprimer ou de l'enregistrer sous ce nom. */
+/**
+ * Affiché dans le navigateur, qui propose ensuite de l'imprimer ou de l'enregistrer sous ce nom.
+ * L'heure évite de rouvrir un ancien fichier, ou celui d'un autre compte, téléchargé le même jour.
+ */
 function envoyerPdf(res, nom, octets) {
-  const date = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+  const date = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).replace(' ', '-').replaceAll(':', 'h').replace(/h(?=\d\d$)/, 'm');
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="${nom}-${date}.pdf"`);
   res.end(octets);
