@@ -5,7 +5,7 @@ import { annoncer, h, lienPdf, occuper } from './dom.js';
 import { aujourdhui, formulaireFiche, garderSaisie, lireFormulaire } from './formulaire.js';
 import { blocGarde, etiquetteGarde } from './garde-vue.js';
 import { boutonsPhoto, preparerPhoto } from './photo.js';
-import { blocRangement, resumeRangement, sortirDeLaCave, vueZone, vueZones } from './rangement-vue.js';
+import { blocRangement, boutonPlan, resumeRangement, sortirDeLaCave, vueZone, vueZones } from './rangement-vue.js';
 import * as attente from './remplissage-file.js';
 import { vueRemplir, vueVerifier } from './remplissage-vue.js';
 import { contenance, correspond, COULEURS, decrireAge, decrireDegre, manqueSurEtiquette, pluriel, resume, trouverIdentique } from './shared/bouteille.js';
@@ -397,7 +397,7 @@ async function vueFiche(id) {
   }
 
   return [
-    h('p', { className: 'retour' }, h('a', { href: '#/' }, 'Retour à la cave')),
+    h('div', { className: 'retour' }, h('a', { href: '#/' }, 'Retour à la cave'), boutonPlan(b, zones, bouteilles)),
     h('div', { className: 'titre-fiche' },
       h('span', { className: `teinte ${b.couleur ?? b.type}` }),
       h('div', {}, h('h1', {}, b.domaine), h('p', {}, `${pluriel(b.quantite, 'bouteille')} en cave`))),

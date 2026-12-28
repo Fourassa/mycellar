@@ -203,6 +203,7 @@ form.compact .champs { display: none; }
 #message:empty { display: none; }
 
 /* Le lien de retour se touche sans viser. */
+div.retour { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; }
 .retour a { display: inline-flex; align-items: center; min-height: 2.75rem; margin-block: -.6rem; }
 
 /* Téléphone tenu droit : le menu passe en bas, sous le pouce, et les boutons occupent la largeur. */
