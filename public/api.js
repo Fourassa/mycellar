@@ -44,7 +44,10 @@ export const api = {
   regler: (reglages) => appeler('PUT', 'admin/reglages', reglages),
   supprimerMembre: (id) => appeler('DELETE', `admin/comptes/${id}`),
   config: () => appeler('GET', 'config'),
-  lireEtiquette: (photo) => appeler('POST', 'etiquettes', photo),
+  /** `arriere` est facultative : les deux images partent alors ensemble, pour une seule lecture. */
+  lireEtiquette: (devant, arriere) => (arriere
+    ? appeler('POST', `etiquettes?devant=${devant.size}`, new Blob([devant, arriere], { type: devant.type }))
+    : appeler('POST', 'etiquettes', devant)),
   lister: () => appeler('GET', 'bouteilles'),
   lire: (id) => appeler('GET', `bouteilles/${id}`),
   creer: (fiche) => appeler('POST', 'bouteilles', fiche),
@@ -60,11 +63,19 @@ export const api = {
   entrerEtRanger: (id, rangement) => appeler('POST', `bouteilles/${id}/rangement`, rangement),
   retirerDeLaCase: (id, place) => appeler('DELETE', `bouteilles/${id}/places/${place}`),
   changerDeCase: (deplacements) => appeler('POST', 'places/deplacer', { deplacements }),
-  envoyerPhoto: (id, photo) => appeler('PUT', `bouteilles/${id}/photo`, photo),
+  envoyerPhoto: (id, photo, face = 'photo') => appeler('PUT', `bouteilles/${id}/${face}`, photo),
 };
 
 export const URL_PLAN = 'api/plan.pdf';
 export const URL_LISTE = 'api/liste.pdf';
 
+/** Envoie les photos qui manquent encore à la fiche, sans remplacer celles qu'elle a déjà. */
+export async function completerPhotos(bouteille, { devant, arriere }) {
+  let b = bouteille;
+  if (devant && !b.photo) b = await api.envoyerPhoto(b.id, devant);
+  if (arriere && !b.photo_arriere) b = await api.envoyerPhoto(b.id, arriere, 'photo_arriere');
+  return b;
+}
+
 // Le nom de la photo change à chaque envoi : il sert à ne pas réafficher une ancienne image.
-export const urlPhoto = (b) => `api/bouteilles/${b.id}/photo?v=${encodeURIComponent(b.photo)}`;
+export const urlPhoto = (b, face = 'photo') => `api/bouteilles/${b.id}/${face}?v=${encodeURIComponent(b[face])}`;

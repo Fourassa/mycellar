@@ -1,13 +1,13 @@
-import { api } from './api.js';
+import { api, completerPhotos } from './api.js';
 import { nombreBouteilles } from './attente-vue.js';
 import { cameraPossible, creerCamera } from './camera.js';
 import { annoncer, h, occuper } from './dom.js';
-import { aujourdhui, formulaireFiche } from './formulaire.js';
+import { aujourdhui, formulaireFiche, garderSaisie } from './formulaire.js';
 import { boutonFichier, preparerPhoto } from './photo.js';
 import { alerte, nomVin, planZone, remplacer } from './plan-zone.js';
 import { boutonAnnuler, dialogueLibre, dialoguer } from './rangement-vue.js';
 import * as attente from './remplissage-file.js';
-import { contenance, decrireAge, decrireDegre, pluriel, trouverIdentique } from './shared/bouteille.js';
+import { contenance, decrireAge, decrireDegre, manqueSurEtiquette, pluriel, trouverIdentique } from './shared/bouteille.js';
 import { cle, nomCase, nombreARanger } from './shared/rangement.js';
 import { prochaineCase, repartirEntrees, SENS } from './shared/remplissage.js';
 import { estVin, TYPES } from './shared/types.js';
@@ -55,7 +55,7 @@ export async function vueRemplir(id) {
   const demande = h('p', { className: 'case-demandee', role: 'status' });
   const reste = h('p', { className: 'discret' });
   const erreur = alerte();
-  const derniere = h('div', { className: 'derniere', hidden: true });
+  const rappel = h('div', { className: 'rappel' });
   const etat = h('div', { className: 'bloc' });
   const plan = h('div');
   const camera = cameraPossible() ? creerCamera() : null;
@@ -66,6 +66,11 @@ export async function vueRemplir(id) {
   const parTelephone = boutonFichier('Photographier', 'principal', surFichier, { capture: 'environment' });
   const cadre = h('div', { className: 'camera', hidden: true }, camera?.video);
   const boutonMeme = bouton('', '', () => repeter());
+  const arriereDirect = bouton('', '', () => noterArriere(camera.prendre()));
+  // Créé une seule fois : l'appareil photo du téléphone peut être ouvert pendant que la page se met à jour.
+  const arriereTelephone = boutonFichier("Ajouter l'étiquette de derrière", '',
+    (fichier) => agir(() => noterArriere(preparerPhoto(fichier))), { capture: 'environment' });
+  const derniere = h('div', { className: 'bloc', hidden: true }, rappel, h('div', { className: 'actions' }, arriereTelephone));
   const boutonPasser = bouton('Passer', '', () => {
     parcours.passees.push(cle(courante));
     avancer();
@@ -82,7 +87,7 @@ export async function vueRemplir(id) {
       boutonFichier('Appareil photo du téléphone', '', surFichier, { capture: 'environment' }),
       boutonFichier('Choisir une image', '', surFichier)));
   const commandes = h('div', { className: 'bloc' }, cadre,
-    h('div', { className: 'commandes' }, declencheur, parTelephone, boutonPasser, boutonMeme, boutonFiche, camera?.lampe),
+    h('div', { className: 'commandes' }, declencheur, parTelephone, boutonPasser, boutonMeme, arriereDirect, boutonFiche, camera?.lampe),
     autres);
   const fin = h('div', { className: 'bloc', hidden: true });
   const sens = h('select', { onchange: () => { parcours.sens = sens.value; courante = null; avancer(); } },
@@ -128,6 +133,15 @@ export async function vueRemplir(id) {
     await attente.ajouter(zone, position, await prise);
     parcours.historique.push(position);
     avancer();
+  }
+
+  /** Complète la dernière bouteille photographiée, sans changer de case. */
+  async function noterArriere(prise) {
+    const derniereBouteille = dernierePrise();
+    if (!derniereBouteille) return;
+    const { groupe, position } = derniereBouteille;
+    await attente.changerArriere(groupe, await prise);
+    annoncer(`Étiquette de derrière gardée pour ${nomCase(position)}`);
   }
 
   async function repeter() {
@@ -192,16 +206,21 @@ export async function vueRemplir(id) {
     const prise = dernierePrise();
     derniere.hidden = !prise;
     boutonMeme.hidden = !prise;
+    const direct = !cadre.hidden && Boolean(courante);
+    arriereDirect.hidden = !direct || !prise || Boolean(prise.groupe.bouteille);
+    arriereTelephone.hidden = direct || !prise || Boolean(prise.groupe.bouteille);
     if (!prise) return;
     const { groupe, position } = prise;
+    arriereDirect.textContent = `${groupe.arriere ? 'Refaire celle de derrière' : 'Étiquette de derrière'} (${nomCase(position)})`;
+    arriereTelephone.firstChild.textContent = groupe.arriere ? "Refaire l'étiquette de derrière" : "Ajouter l'étiquette de derrière";
     boutonMeme.textContent = `Même bouteille qu'en ${nomCase(position)}`;
     if (vignette?.groupe !== groupe.id) {
       const image = h('img', { className: 'vignette', alt: '', onload: () => URL.revokeObjectURL(image.src) });
       vignette = { groupe: groupe.id, image };
       attente.photoDe(groupe).then((photo) => { image.src = URL.createObjectURL(photo); }, () => {});
     }
-    derniere.replaceChildren(vignette.image,
-      h('span', {}, `${nomsCases(groupe.cases)} : ${groupe.fiche.domaine ? nomVin(groupe.fiche) : 'photo enregistrée'}`),
+    rappel.replaceChildren(vignette.image,
+      h('span', {}, `${nomsCases(groupe.cases)} : ${groupe.fiche.domaine ? nomVin(groupe.fiche) : groupe.arriere ? 'devant et derrière enregistrés' : 'photo enregistrée'}`),
       bouton(`Annuler ${nomCase(position)}`, '', async () => {
         await reprendreCase(position);
         annoncer(`Photo retirée, case ${nomCase(position)} à refaire`);
@@ -241,6 +260,7 @@ export async function vueRemplir(id) {
     declencheur.hidden = !direct;
     parTelephone.hidden = direct;
     if (camera && !direct) camera.lampe.hidden = true;
+    remplirDerniere();
   }
 
   async function allumer() {
@@ -273,6 +293,7 @@ export async function vueRemplir(id) {
   setTimeout(() => {
     if (!page.isConnected) return;
     suivre(remplirEtat, () => {
+      attente.liberer();
       camera?.fermer();
       document.removeEventListener('visibilitychange', auRetour);
     });
@@ -317,8 +338,14 @@ export async function vueVerifier(id) {
   const nom = zone?.nom ?? attente.enAttente(zoneId)[0]?.zone ?? 'la zone';
   let reportees = new Set();
   let affiche = null;
+  // La bouteille qu'on vient de reprendre en photo reste affichée pendant sa lecture.
+  let enMain = null;
   let touche = false;
-  let urlPhoto = null;
+  let urlsPhotos = [];
+  const libererPhotos = () => {
+    urlsPhotos.forEach((url) => URL.revokeObjectURL(url));
+    urlsPhotos = [];
+  };
 
   const titre = h('h1');
   const etat = h('div', { className: 'bloc' });
@@ -337,21 +364,21 @@ export async function vueVerifier(id) {
 
   function choisir() {
     const restants = attente.enAttente(zoneId).filter((g) => !reportees.has(g.id));
-    return restants.find((g) => g.etat !== 'a_lire') ?? restants[0] ?? null;
+    return restants.find((g) => g === enMain) ?? restants.find((g) => g.etat !== 'a_lire') ?? restants[0] ?? null;
   }
 
   function montrer() {
     const groupe = choisir();
     affiche = groupe && { groupe, etat: groupe.etat };
     touche = false;
-    if (urlPhoto) URL.revokeObjectURL(urlPhoto);
-    urlPhoto = null;
+    libererPhotos();
     contenu.replaceChildren(...(groupe ? carte(groupe) : conclusion()));
     remplirEtat();
   }
 
   function suivante(message) {
     if (message) annoncer(message);
+    enMain = null;
     montrer();
     scrollTo(0, 0);
   }
@@ -379,11 +406,16 @@ export async function vueVerifier(id) {
   function carte(groupe) {
     const nombre = groupe.cases.length;
     const image = h('img', { className: 'photo', alt: "Photo de l'étiquette" });
-    attente.photoDe(groupe).then((photo) => {
-      if (affiche?.groupe !== groupe) return;
-      if (urlPhoto) URL.revokeObjectURL(urlPhoto);
-      urlPhoto = URL.createObjectURL(photo);
-      image.src = urlPhoto;
+    const imageArriere = groupe.arriere && h('img', { className: 'photo', alt: "Photo de l'étiquette de derrière" });
+    const affichage = affiche;
+    attente.photosDe(groupe).then(({ devant, arriere }) => {
+      if (affiche !== affichage) return;
+      const montrerPhoto = (balise, photo) => {
+        balise.src = URL.createObjectURL(photo);
+        urlsPhotos.push(balise.src);
+      };
+      montrerPhoto(image, devant);
+      if (arriere && imageArriere) montrerPhoto(imageArriere, arriere);
     }, () => {});
     const erreur = alerte();
     const plusTard = () => h('button', { type: 'button', onclick: () => { reportees.add(groupe.id); suivante(); } }, 'Plus tard');
@@ -393,12 +425,12 @@ export async function vueVerifier(id) {
       const renvoyer = h('button', {
         className: 'principal',
         onclick: () => occuper(renvoyer, erreur, async () => {
-          await api.envoyerPhoto(groupe.bouteille, await attente.photoDe(groupe));
+          await completerPhotos(await api.lire(groupe.bouteille), await attente.photosDe(groupe));
           await attente.supprimer(groupe);
           suivante('Photo envoyée');
         }),
       }, 'Renvoyer la photo');
-      return [entete, h('div', { className: 'avec-photo' }, image, h('div', { className: 'bloc' },
+      return [entete, h('div', { className: 'avec-photo' }, h('div', { className: 'bloc' }, image, imageArriere), h('div', { className: 'bloc' },
         h('p', {}, "La bouteille est rangée dans la cave, mais sa photo n'a pas pu être envoyée."),
         erreur, h('div', { className: 'actions' }, renvoyer, plusTard()), abandon(groupe, 'La photo sera effacée. La fiche reste en cave.')))];
     }
@@ -423,6 +455,8 @@ export async function vueVerifier(id) {
     formulaire.classList.toggle('compact', lu);
     // Une valeur refusée dans un champ masqué doit se voir.
     formulaire.addEventListener('invalid', ouvrir, true);
+    const saisie = garderSaisie(formulaire, groupe.saisie);
+    if (lu && Object.keys(saisie).length) ouvrir();
     formulaire.addEventListener('input', () => { touche = true; });
 
     const consigne = {
@@ -436,19 +470,37 @@ export async function vueVerifier(id) {
         return b ? `${nomCase(c)} est maintenant occupée par ${nomVin(b)}.` : `${nomCase(c)} n'existe plus.`;
       }).join(' ')} ${pluriel(perdues.length, 'bouteille')} entrer${perdues.length > 1 ? 'ont' : 'a'} en cave « à ranger ».`),
       h('div', { className: 'avec-photo' },
-        h('div', { className: 'bloc' }, image, retouches(groupe, erreur), erreur),
+        h('div', { className: 'bloc' }, image, imageArriere, arriere(groupe, saisie, erreur), retouches(groupe, saisie, erreur), erreur),
         h('div', { className: 'bloc' }, consigne && h('p', {}, consigne), resume, formulaire,
           abandon(groupe, `La photo sera effacée et ${nomsCases(groupe.cases)} ${nombre > 1 ? 'redeviendront libres' : 'redeviendra libre'}.`))),
     ].filter(Boolean);
   }
 
-  function retouches(groupe, erreur) {
-    const refaire = (fichier) => {
-      erreur.textContent = '';
-      preparerPhoto(fichier).then((photo) => attente.remplacerPhoto(groupe, photo)).then(montrer)
-        .catch((e) => { erreur.textContent = e.message; });
-    };
-    const relire = h('button', { type: 'button', onclick: () => occuper(relire, erreur, async () => { await attente.relire(groupe); montrer(); }) }, 'Relancer la lecture');
+  /** Exécute un changement de photo, puis garde cette bouteille à l'écran. */
+  function retoucher(groupe, erreur, action) {
+    erreur.textContent = '';
+    enMain = groupe;
+    action().then(montrer).catch((e) => { erreur.textContent = e.message; });
+  }
+
+  function arriere(groupe, saisie, erreur) {
+    const changer = (action) => retoucher(groupe, erreur, async () => attente.changerArriere(groupe, await action(), saisie));
+    const surFichier = (fichier) => changer(() => preparerPhoto(fichier));
+    const boutons = (texte) => [
+      boutonFichier(texte, '', surFichier, { capture: 'environment' }), boutonFichier('Choisir une image', '', surFichier)];
+    if (groupe.arriere) {
+      return h('details', {}, h('summary', {}, "Changer l'étiquette de derrière"), h('div', { className: 'actions' }, boutons('Photographier'),
+        h('button', { type: 'button', onclick: () => changer(() => null) }, 'Retirer')));
+    }
+    const manque = groupe.etat === 'lue' && groupe.fiche.type && manqueSurEtiquette(groupe.fiche);
+    return h('div', { className: 'bloc' },
+      manque && h('p', { className: 'discret' }, `Il manque ${manque} : l'étiquette de derrière peut aider.`),
+      h('div', { className: 'actions' }, boutons("Ajouter l'étiquette de derrière")));
+  }
+
+  function retouches(groupe, saisie, erreur) {
+    const refaire = (fichier) => retoucher(groupe, erreur, async () => attente.remplacerPhoto(groupe, await preparerPhoto(fichier)));
+    const relire = h('button', { type: 'button', onclick: () => occuper(relire, erreur, async () => { await attente.relire(groupe, saisie); montrer(); }) }, 'Relancer la lecture');
     return h('details', { open: groupe.etat === 'echec' }, h('summary', {}, 'Refaire la photo'),
       h('div', { className: 'actions' },
         boutonFichier('Photographier', '', refaire, { capture: 'environment' }),
@@ -511,12 +563,9 @@ export async function vueVerifier(id) {
     // La bouteille est en cave : un échec de la photo ne doit pas inviter à la recréer.
     await attente.modifier(groupe, { bouteille: b.id });
     try {
-      if (!b.photo) {
-        const { photo } = await api.envoyerPhoto(b.id, await attente.photoDe(groupe));
-        b.photo = photo;
-      }
+      Object.assign(b, await completerPhotos(b, await attente.photosDe(groupe)));
     } catch {
-      return suivante(`${fait}, mais sa photo n'est pas partie`);
+      return suivante(`${fait}, mais ${groupe.arriere ? 'ses photos ne sont pas toutes parties' : "sa photo n'est pas partie"}`);
     }
     await attente.supprimer(groupe);
     suivante(fait);
@@ -549,7 +598,7 @@ export async function vueVerifier(id) {
     titre, etat, contenu);
   setTimeout(() => {
     if (!page.isConnected) return;
-    suivre(surChangement, () => urlPhoto && URL.revokeObjectURL(urlPhoto));
+    suivre(surChangement, libererPhotos);
     surChangement();
   });
   montrer();

@@ -49,7 +49,8 @@ export function ouvrirBase(dossier) {
     }
 
     const taillePhoto = (nom) => (nom && fs.statSync(cheminPhoto(nom), { throwIfNoEntry: false })?.size) || 0;
-    const nomsPhotos = () => db.prepare('SELECT photo FROM bouteilles WHERE compte_id = ? AND photo IS NOT NULL').all(compte.id).map((b) => b.photo);
+    const nomsPhotos = () => db.prepare('SELECT photo, photo_arriere FROM bouteilles WHERE compte_id = ?').all(compte.id)
+      .flatMap((b) => [b.photo, b.photo_arriere]).filter(Boolean);
     const octetsPhotos = () => nomsPhotos().reduce((somme, nom) => somme + taillePhoto(nom), 0);
 
     function lire(id) {
@@ -89,9 +90,9 @@ export function ouvrirBase(dossier) {
     }
 
     function supprimer(id) {
-      const { photo } = lire(id);
+      const { photo, photo_arriere } = lire(id);
       db.prepare('DELETE FROM bouteilles WHERE id = ? AND compte_id = ?').run(id, compte.id);
-      if (photo) fs.rmSync(cheminPhoto(photo), { force: true });
+      for (const nom of [photo, photo_arriere].filter(Boolean)) fs.rmSync(cheminPhoto(nom), { force: true });
     }
 
     function ajouterMouvement(id, { type, nombre, date, motif, places: liberees = [] }) {
@@ -215,21 +216,22 @@ export function ouvrirBase(dossier) {
       });
     }
 
-    function enregistrerPhoto(id, octets, extension) {
-      const { photo: ancienne } = lire(id);
+    /** `face` est la colonne à remplir : « photo » pour l'étiquette de devant, « photo_arriere » pour l'autre. */
+    function enregistrerPhoto(id, face, octets, extension) {
+      const { [face]: ancienne } = lire(id);
       if (compte.role !== 'admin' && octetsPhotos() - taillePhoto(ancienne) + octets.length > LIMITES.photos) {
         throw new ErreurApi(409, `Vos photos occupent déjà ${LIMITES.photos / 1024 / 1024} Mo, la limite par compte`);
       }
       // Un nom nouveau à chaque envoi évite qu'un navigateur garde l'ancienne photo.
-      const nom = `${id}-${Date.now()}.${extension}`;
+      const nom = `${id}-${Date.now()}${face === 'photo' ? '' : '-arriere'}.${extension}`;
       fs.writeFileSync(cheminPhoto(nom), octets);
-      db.prepare('UPDATE bouteilles SET photo = ?, modifie_le = ? WHERE id = ? AND compte_id = ?').run(nom, maintenant(), id, compte.id);
+      db.prepare(`UPDATE bouteilles SET ${face} = ?, modifie_le = ? WHERE id = ? AND compte_id = ?`).run(nom, maintenant(), id, compte.id);
       if (ancienne && ancienne !== nom) fs.rmSync(cheminPhoto(ancienne), { force: true });
       return lire(id);
     }
 
-    function lirePhoto(id) {
-      const { photo } = lire(id);
+    function lirePhoto(id, face) {
+      const { [face]: photo } = lire(id);
       if (!photo || !fs.existsSync(cheminPhoto(photo))) throw new ErreurApi(404, 'Pas de photo');
       return { nom: photo, octets: fs.readFileSync(cheminPhoto(photo)) };
     }

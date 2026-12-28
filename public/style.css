@@ -187,8 +187,8 @@ dialog::backdrop { background: #0008; }
 .commandes .principal { grid-column: 1 / -1; min-height: 3.75rem; font-size: 1.15rem; }
 .commandes [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 summary { min-height: 2.75rem; padding: .6rem 0; cursor: pointer; }
-.derniere { display: flex; align-items: center; gap: .75rem; }
-.derniere span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rappel { display: flex; align-items: center; gap: .75rem; }
+.rappel span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .case.photographiee { border-color: var(--averifier-trait); background: var(--averifier-trait); }
 .case.passee { border-style: dashed; opacity: .6; }
 form.compact .champs { display: none; }

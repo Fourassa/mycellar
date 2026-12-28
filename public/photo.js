@@ -28,8 +28,8 @@ export function boutonFichier(texte, classe, surPhoto, attributs = {}) {
 }
 
 /** Deux boutons distincts : certains téléphones Android ne proposent pas l'appareil photo sinon. */
-export const boutonsPhoto = (surPhoto) => h('div', { className: 'actions' },
-  boutonFichier("Photographier l'étiquette", 'principal', surPhoto, { capture: 'environment' }),
+export const boutonsPhoto = (surPhoto, texte = "Photographier l'étiquette", classe = 'principal') => h('div', { className: 'actions' },
+  boutonFichier(texte, classe, surPhoto, { capture: 'environment' }),
   boutonFichier('Choisir une image', '', surPhoto));
 
 /**

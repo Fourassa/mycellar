@@ -4,6 +4,8 @@ import { api } from './api.js';
 import { cle } from './shared/rangement.js';
 
 const PAUSES = [5_000, 20_000, 60_000];
+/** Le temps de tourner la bouteille : les deux étiquettes sont alors lues en un seul appel. */
+const ATTENTE_ARRIERE = 10_000;
 
 /** Émet « change » à chaque photo ajoutée, lue ou retirée. */
 export const suivi = new EventTarget();
@@ -17,6 +19,7 @@ let enLecture = null;
 let essais = 0;
 let pause = null;
 let minuterie;
+let retenue = null;
 
 let ouverture;
 function ouvrirBase() {
@@ -75,6 +78,8 @@ export function arreter() {
   compte = null;
   groupes = [];
   enLecture = null;
+  clearTimeout(retenue?.minuterie);
+  retenue = null;
   reprendre();
 }
 
@@ -101,9 +106,18 @@ export async function ajouter(zone, position, photo) {
     return requete;
   });
   groupes.push(groupe);
+  clearTimeout(retenue?.minuterie);
+  retenue = { groupe, minuterie: setTimeout(liberer, ATTENTE_ARRIERE) };
   signaler();
   lireSuivante();
   return groupe;
+}
+
+/** Lit la dernière photo sans attendre davantage celle de derrière. */
+export function liberer() {
+  clearTimeout(retenue?.minuterie);
+  retenue = null;
+  lireSuivante();
 }
 
 /** La mémoire change d'abord : une lecture qui se termine au même moment n'écrase pas une case ajoutée. */
@@ -126,6 +140,7 @@ export async function supprimer(groupe) {
     await stocker('readwrite', (g, photos) => {
       g.delete(groupe.id);
       photos.delete(groupe.id);
+      photos.delete(cleArriere(groupe));
     });
   } catch (erreur) {
     groupes = avant;
@@ -142,10 +157,20 @@ export function retirerCase(groupe, position) {
   return cases.length ? modifier(groupe, { cases }) : supprimer(groupe);
 }
 
-export async function photoDe(groupe) {
-  const octets = await stocker('readonly', (_, photos) => photos.get(groupe.id));
+const cleArriere = (groupe) => `arriere-${groupe.id}`;
+
+async function lirePhoto(cle) {
+  const octets = await stocker('readonly', (_, photos) => photos.get(cle));
   return new Blob([octets], { type: 'image/jpeg' });
 }
+
+export const photoDe = (groupe) => lirePhoto(groupe.id);
+
+/** `arriere` vaut null si l'étiquette de derrière n'a pas été prise. */
+export const photosDe = async (groupe) => ({
+  devant: await photoDe(groupe),
+  arriere: groupe.arriere ? await lirePhoto(cleArriere(groupe)) : null,
+});
 
 export async function remplacerPhoto(groupe, photo) {
   const octets = await photo.arrayBuffer();
@@ -153,11 +178,25 @@ export async function remplacerPhoto(groupe, photo) {
   await relire(groupe);
 }
 
-export async function relire(groupe) {
+/** `photo` nulle retire l'étiquette de derrière. `saisie` est ce que l'utilisateur a déjà corrigé dans la fiche. */
+export async function changerArriere(groupe, photo, saisie = {}) {
+  const octets = await photo?.arrayBuffer();
+  await stocker('readwrite', (_, photos) => (photo ? photos.put(octets, cleArriere(groupe)) : photos.delete(cleArriere(groupe))));
+  await remettreALire(groupe, { arriere: Boolean(photo), saisie });
+  // Une pause en cours est respectée : la file relira les deux photos à la reprise.
+  if (retenue?.groupe === groupe) liberer();
+  else lireSuivante();
+}
+
+export async function relire(groupe, saisie = {}) {
+  await remettreALire(groupe, { saisie });
+  reprendre();
+}
+
+function remettreALire(groupe, changements) {
   // Le résultat d'une lecture en cours concernerait l'ancienne photo.
   if (enLecture?.groupe === groupe) enLecture = null;
-  await modifier(groupe, { etat: lecturePossible ? 'a_lire' : 'lue', fiche: {}, a_verifier: [], erreur: null });
-  reprendre();
+  return modifier(groupe, { etat: lecturePossible ? 'a_lire' : 'lue', fiche: {}, a_verifier: [], erreur: null, ...changements });
 }
 
 /** Relance la file après une pause. */
@@ -169,16 +208,17 @@ export function reprendre() {
   lireSuivante();
 }
 
-/** Une photo à la fois, pour ménager le service gratuit. */
+/** Une bouteille à la fois, pour ménager le service gratuit. */
 async function lireSuivante() {
   if (enLecture || pause || !lecturePossible) return;
-  const groupe = groupes.find((g) => g.etat === 'a_lire');
+  const groupe = groupes.find((g) => g.etat === 'a_lire' && g !== retenue?.groupe);
   if (!groupe) return;
   const lecture = { groupe };
   enLecture = lecture;
   let resultat;
   try {
-    const { fiche, a_verifier } = await api.lireEtiquette(await photoDe(groupe));
+    const { devant, arriere } = await photosDe(groupe);
+    const { fiche, a_verifier } = await api.lireEtiquette(devant, arriere);
     resultat = { etat: 'lue', fiche, a_verifier };
     essais = 0;
   } catch (erreur) {
