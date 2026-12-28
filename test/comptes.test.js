@@ -131,6 +131,16 @@ test('les limites s’appliquent aux membres, pas à l’administrateur', async 
   const refus = await alice.appeler('POST', '/api/bouteilles', VIN);
   assert.deepEqual([refus.statut, refus.corps.erreur], [409, 'Limite atteinte : 500 fiches au maximum']);
 
+  const stock = cave.lister()[0].id;
+  cave.ajouterMouvement(stock, { type: 'entree', nombre: LIMITES.places, motif: null });
+  const zones = ['A', 'B'].map((nom) => cave.creerZone({ nom, lignes: 100, colonnes: 26 }).id);
+  const db0 = new DatabaseSync(path.join(site.dossier, 'cave.sqlite'));
+  const poser = db0.prepare('INSERT INTO places (zone_id, ligne, colonne, bouteille_id) VALUES (?, ?, ?, ?)');
+  for (let i = 0; i < LIMITES.places; i++) poser.run(zones[Math.floor(i / 2600)], Math.floor((i % 2600) / 26) + 1, (i % 26) + 1, stock);
+  db0.close();
+  const deTrop = await alice.appeler('POST', `/api/bouteilles/${stock}/places`, { zone_id: zones[1], ligne: 100, colonne: 26 });
+  assert.deepEqual([deTrop.statut, deTrop.corps.erreur], [409, 'Limite atteinte : 3000 bouteilles rangées au maximum']);
+
   const [{ id }] = cave.lister();
   fs.writeFileSync(path.join(site.dossier, 'photos', 'grosse.jpg'), '');
   fs.truncateSync(path.join(site.dossier, 'photos', 'grosse.jpg'), LIMITES.photos);
