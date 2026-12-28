@@ -53,6 +53,8 @@ export const api = {
   creer: (fiche) => appeler('POST', 'bouteilles', fiche),
   modifier: (id, fiche) => appeler('PUT', `bouteilles/${id}`, fiche),
   supprimer: (id) => appeler('DELETE', `bouteilles/${id}`),
+  /** `autre` est absorbée par `id` : stock, cases, historique et photos la rejoignent. */
+  fusionner: (id, fusion) => appeler('POST', `bouteilles/${id}/fusion`, fusion),
   mouvements: (id) => appeler('GET', `bouteilles/${id}/mouvements`),
   deplacer: (id, mouvement) => appeler('POST', `bouteilles/${id}/mouvements`, mouvement),
   zones: () => appeler('GET', 'zones'),
@@ -77,5 +79,6 @@ export async function completerPhotos(bouteille, { devant, arriere }) {
   return b;
 }
 
+export const urlPhotoGardee = (b, photo) => `api/bouteilles/${b.id}/photos/${photo}`;
 // Le nom de la photo change à chaque envoi : il sert à ne pas réafficher une ancienne image.
 export const urlPhoto = (b, face = 'photo') => `api/bouteilles/${b.id}/${face}?v=${encodeURIComponent(b[face])}`;

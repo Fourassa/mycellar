@@ -1,17 +1,19 @@
-import { api, completerPhotos, URL_LISTE, URL_PLAN, urlPhoto } from './api.js';
+import { api, completerPhotos, URL_LISTE, URL_PLAN, urlPhoto, urlPhotoGardee } from './api.js';
 import { avisAttente } from './attente-vue.js';
 import { vueBienvenue, vueCompte, vueConnexion, vueInformations } from './compte-vue.js';
 import { annoncer, h, lienPdf, occuper } from './dom.js';
 import { aujourdhui, formulaireFiche, garderSaisie, lireFormulaire } from './formulaire.js';
+import { completerFiche, proposerRegroupement, vueFusion } from './fusion-vue.js';
 import { blocGarde, etiquetteGarde } from './garde-vue.js';
 import { boutonsPhoto, preparerPhoto } from './photo.js';
 import { blocRangement, boutonPlan, resumeRangement, sortirDeLaCave, vueZone, vueZones } from './rangement-vue.js';
 import * as attente from './remplissage-file.js';
 import { vueRemplir, vueVerifier } from './remplissage-vue.js';
-import { contenance, correspond, COULEURS, decrireAge, decrireDegre, manqueSurEtiquette, pluriel, resume, trouverIdentique } from './shared/bouteille.js';
+import { contenance, correspond, COULEURS, decrireAge, decrireDegre, manqueSurEtiquette, pluriel, resume } from './shared/bouteille.js';
 import { conseiller, STATUTS } from './shared/garde.js';
 import { aUnPrix, decrireEstimation, decrireValeur, estAReviser, formaterPrix, valeurCave } from './shared/prix.js';
 import { nombreARanger } from './shared/rangement.js';
+import { rapprocher, trouverRessemblantes } from './shared/ressemblance.js';
 import { estVin, TYPES } from './shared/types.js';
 
 const page = document.getElementById('page');
@@ -26,6 +28,7 @@ const vues = [
   [/^#\/ajouter$/, vueAjout],
   [/^#\/bouteille\/(\d+)$/, vueFiche],
   [/^#\/bouteille\/(\d+)\/modifier$/, vueModification],
+  [/^#\/bouteille\/(\d+)\/fusionner(?:\/(\d+))?$/, vueFusion],
   [/^#\/zones$/, vueZones],
   [/^#\/zone\/(\d+)$/, vueZone],
   [/^#\/zone\/(\d+)\/remplir$/, vueRemplir],
@@ -45,7 +48,7 @@ async function afficher() {
   const chercher = (liste) => liste.find(([motif]) => motif.test(adresse));
   const publique = chercher(vuesPubliques);
   const trouvee = publique ?? chercher(vues);
-  const [vue, id] = trouvee ? [trouvee[1], trouvee[0].exec(adresse)[1]] : [vueCave];
+  const [vue, ...parametres] = trouvee ? [trouvee[1], ...trouvee[0].exec(adresse).slice(1)] : [vueCave];
   try {
     if (publique) {
       // Un autre compte peut se connecter ensuite, avec sa propre file de photos.
@@ -55,7 +58,7 @@ async function afficher() {
       config ??= await api.config();
       await attente.ouvrir(config);
     }
-    const contenu = await vue(id);
+    const contenu = await vue(...parametres);
     if (numero !== affichage) return;
     entete.hidden = Boolean(publique);
     situer(adresse);
@@ -300,9 +303,16 @@ async function vueAjout() {
   }
 
   async function enregistrer(donnees) {
-    const identique = trouverIdentique(await api.lister(), donnees);
-    if (identique) proposerRegroupement(identique, donnees);
-    else await creer(donnees);
+    const rapprochement = rapprocher(await api.lister(), donnees);
+    if (!rapprochement.candidates.length) return creer(donnees);
+    const { quantite: nombre, date } = donnees;
+    proposerRegroupement(zoneFiche.querySelector('form'), rapprochement, {
+      actions: (b) => [[`Ajouter ${nombre} à cette fiche`, async () => {
+        await completerFiche(b, donnees);
+        await terminer(await api.deplacer(b.id, { type: 'entree', nombre, date }), 'Stock mis à jour');
+      }]],
+      creer: () => creer(donnees),
+    });
   }
 
   async function creer(donnees) {
@@ -320,29 +330,6 @@ async function vueAjout() {
     }
     annoncer(suite);
     aller(`#/bouteille/${bouteille.id}`);
-  }
-
-  function proposerRegroupement(identique, donnees) {
-    const formulaire = zoneFiche.querySelector('form');
-    const erreurAvis = h('p', { className: 'erreur', role: 'alert' });
-    const bouton = (texte, classe, action) => {
-      const b = h('button', { type: 'button', className: classe, onclick: () => occuper(b, erreurAvis, action) }, texte);
-      return b;
-    };
-    formulaire.querySelector('.avis')?.remove();
-    const avis = h('div', { className: 'avis' },
-      h('p', {}, `Cette bouteille a déjà une fiche, avec ${pluriel(identique.quantite, 'bouteille')} en cave.`),
-      h('div', { className: 'actions' },
-        bouton(`Ajouter ${donnees.quantite} à cette fiche`, 'principal', async () => {
-          const { quantite: nombre, date } = donnees;
-          await terminer(await api.deplacer(identique.id, { type: 'entree', nombre, date }), 'Stock mis à jour');
-        }),
-        bouton('Créer une fiche séparée', '', () => creer(donnees))),
-      erreurAvis);
-    // Une correction après coup rend la proposition caduque.
-    formulaire.addEventListener('input', () => avis.remove(), { once: true });
-    formulaire.append(avis);
-    avis.scrollIntoView({ block: 'nearest' });
   }
 
   return [
@@ -408,7 +395,10 @@ async function vueFiche(id) {
         b.photo ? h('details', {}, h('summary', {}, 'Changer la photo'), changerPhoto) : changerPhoto,
         (b.photo || b.photo_arriere) && h('details', {},
           h('summary', {}, b.photo_arriere ? 'Changer celle de derrière' : "Ajouter l'étiquette de derrière"), changerArriere),
-        erreurPhoto),
+        erreurPhoto,
+        b.photos_gardees.length > 0 && h('details', {}, h('summary', {}, `Autres photos (${b.photos_gardees.length})`),
+          h('div', { className: 'bloc' }, b.photos_gardees.map((photo) =>
+            h('img', { className: 'photo', src: urlPhotoGardee(b, photo), alt: `Autre photo de ${b.domaine}`, loading: 'lazy' }))))),
       h('div', { className: 'bloc' },
         h('dl', {}, infos.flatMap(([nom, valeur]) => [h('dt', {}, nom), h('dd', {}, String(valeur))])),
         h('div', { className: 'actions' }, h('a', { className: 'bouton', href: `#/bouteille/${b.id}/modifier` }, 'Modifier la fiche')))),
@@ -421,8 +411,18 @@ async function vueFiche(id) {
         h('span', {}, new Date(`${m.date}T12:00`).toLocaleDateString('fr-FR')),
         h('b', {}, `${m.type === 'entree' ? '+' : '−'}${m.nombre}`),
         h('span', {}, m.motif ?? (m.type === 'entree' ? 'Entrée' : 'Sortie')))))),
+    bouteilles.length > 1 && blocFusion(b, trouverRessemblantes(bouteilles, b).length),
     suppression,
   ].filter(Boolean);
+}
+
+function blocFusion(b, ressemblantes) {
+  return h('section', { className: 'bloc' },
+    h('h2', {}, 'Fiche en double'),
+    h('p', {}, ressemblantes
+      ? `${pluriel(ressemblantes, 'fiche')} de votre cave ressemble${ressemblantes > 1 ? 'nt' : ''} à celle-ci.`
+      : 'La même bouteille a une autre fiche ? Réunissez-les.'),
+    h('div', { className: 'actions' }, h('a', { className: 'bouton', href: `#/bouteille/${b.id}/fusionner` }, 'Fusionner avec une autre fiche')));
 }
 
 function formulaireMouvement(b) {

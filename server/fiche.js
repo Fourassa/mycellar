@@ -72,6 +72,13 @@ const verifier = (schema) => sourcerPrix(ordonnerGarde(schema)).transform(garder
 
 export const Fiche = verifier(Champs);
 
+/** `fiche` est le résultat voulu ; `photo_autre` met en avant la photo de la fiche absorbée. */
+export const Fusion = z.object({
+  autre: z.int('Fiche inconnue').positive('Fiche inconnue'),
+  fiche: Fiche,
+  photo_autre: z.boolean().default(false),
+});
+
 const nombre = z.int('Le nombre doit être entier').min(1, 'Au moins 1 bouteille').max(10000);
 
 

@@ -50,14 +50,16 @@ export function ouvrirBase(dossier) {
 
     const taillePhoto = (nom) => (nom && fs.statSync(cheminPhoto(nom), { throwIfNoEntry: false })?.size) || 0;
     const nomsPhotos = () => db.prepare('SELECT photo, photo_arriere FROM bouteilles WHERE compte_id = ?').all(compte.id)
-      .flatMap((b) => [b.photo, b.photo_arriere]).filter(Boolean);
+      .flatMap((b) => [b.photo, b.photo_arriere]).filter(Boolean)
+      .concat(db.prepare('SELECT g.nom FROM photos_gardees g JOIN bouteilles b ON b.id = g.bouteille_id WHERE b.compte_id = ?').all(compte.id).map((g) => g.nom));
+    const photosGardees = (id) => db.prepare('SELECT id, nom FROM photos_gardees WHERE bouteille_id = ? ORDER BY id').all(id);
     const octetsPhotos = () => nomsPhotos().reduce((somme, nom) => somme + taillePhoto(nom), 0);
 
     function lire(id) {
       const ligne = db.prepare(`${SELECTION} WHERE b.id = ? AND b.compte_id = ?`).get(id, compte.id);
       if (!ligne) throw new ErreurApi(404, "Cette bouteille n'existe pas");
       const places = db.prepare(`${PLACES} WHERE p.bouteille_id = ? ${ORDRE_PLACES}`).all(id);
-      return { ...sansCompte(ligne), places: places.map(sansBouteille) };
+      return { ...sansCompte(ligne), places: places.map(sansBouteille), photos_gardees: photosGardees(id).map((g) => g.id) };
     }
 
     function lister() {
@@ -91,8 +93,27 @@ export function ouvrirBase(dossier) {
 
     function supprimer(id) {
       const { photo, photo_arriere } = lire(id);
+      const noms = [photo, photo_arriere, ...photosGardees(id).map((g) => g.nom)].filter(Boolean);
       db.prepare('DELETE FROM bouteilles WHERE id = ? AND compte_id = ?').run(id, compte.id);
-      for (const nom of [photo, photo_arriere].filter(Boolean)) fs.rmSync(cheminPhoto(nom), { force: true });
+      for (const nom of noms) fs.rmSync(cheminPhoto(nom), { force: true });
+    }
+
+    /** Réunit deux fiches de la même bouteille : `autre` disparaît, mais rien de ce qu'elle contient. */
+    function fusionner(id, { autre, fiche, photo_autre }) {
+      if (autre === id) throw new ErreurApi(400, 'Choisissez deux fiches différentes');
+      const [gardee, absorbee] = [lire(id), lire(autre)];
+      const { n } = db.prepare('SELECT COUNT(*) AS n FROM mouvements WHERE bouteille_id IN (?, ?)').get(id, autre);
+      limiter('mouvements', n - 1, 'mouvements par fiche');
+      for (const table of ['mouvements', 'places', 'photos_gardees']) {
+        db.prepare(`UPDATE ${table} SET bouteille_id = ? WHERE bouteille_id = ?`).run(id, autre);
+      }
+      const [devant, second] = photo_autre ? [absorbee, gardee] : [gardee, absorbee];
+      const retenues = { photo: devant.photo ?? second.photo, photo_arriere: devant.photo_arriere ?? second.photo_arriere };
+      for (const nom of [gardee, absorbee].flatMap((b) => [b.photo, b.photo_arriere])) {
+        if (nom && !Object.values(retenues).includes(nom)) db.prepare('INSERT INTO photos_gardees (bouteille_id, nom) VALUES (?, ?)').run(id, nom);
+      }
+      db.prepare('DELETE FROM bouteilles WHERE id = ? AND compte_id = ?').run(autre, compte.id);
+      return modifier(id, { ...fiche, ...retenues });
     }
 
     function ajouterMouvement(id, { type, nombre, date, motif, places: liberees = [] }) {
@@ -231,9 +252,17 @@ export function ouvrirBase(dossier) {
     }
 
     function lirePhoto(id, face) {
-      const { [face]: photo } = lire(id);
-      if (!photo || !fs.existsSync(cheminPhoto(photo))) throw new ErreurApi(404, 'Pas de photo');
-      return { nom: photo, octets: fs.readFileSync(cheminPhoto(photo)) };
+      return ouvrirPhoto(lire(id)[face]);
+    }
+
+    function lirePhotoGardee(id, photo) {
+      lire(id);
+      return ouvrirPhoto(photosGardees(id).find((g) => g.id === photo)?.nom);
+    }
+
+    function ouvrirPhoto(nom) {
+      if (!nom || !fs.existsSync(cheminPhoto(nom))) throw new ErreurApi(404, 'Pas de photo');
+      return { nom, octets: fs.readFileSync(cheminPhoto(nom)) };
     }
 
     return {
@@ -242,6 +271,7 @@ export function ouvrirBase(dossier) {
       creer,
       modifier,
       supprimer,
+      fusionner: (id, fusion) => transaction(db, () => fusionner(id, fusion)),
       ajouterMouvement: (id, mouvement) => transaction(db, () => ajouterMouvement(id, mouvement)),
       listerZones,
       creerZone,
@@ -259,6 +289,7 @@ export function ouvrirBase(dossier) {
       },
       enregistrerPhoto,
       lirePhoto,
+      lirePhotoGardee,
       occupation: () => ({ fiches: compter('bouteilles'), octets_photos: octetsPhotos() }),
       /** Avant la suppression du compte : ses fiches partent ensuite avec lui. */
       effacerPhotos: () => nomsPhotos().forEach((nom) => fs.rmSync(cheminPhoto(nom), { force: true })),

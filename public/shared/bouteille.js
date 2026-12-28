@@ -3,7 +3,7 @@ import { estVin, TYPES } from './types.js';
 
 export const COULEURS = ['rouge', 'blanc', 'rosé', 'effervescent', 'moelleux', 'fortifié'];
 
-const normaliser = (texte) =>
+export const normaliser = (texte) =>
   String(texte ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** Vrai si tous les mots cherchés se trouvent dans la fiche, sans tenir compte des accents. */

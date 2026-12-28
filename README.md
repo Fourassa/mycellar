@@ -5,6 +5,7 @@ Site web pour gérer une cave à vin, avec une place pour les whiskys, rhums et 
 ## Ce que fait le site
 
 - **Ajout par photo.** La photo de l'étiquette préremplit la fiche (domaine, appellation, millésime, couleur…). Si l'étiquette de devant ne dit pas tout, on ajoute celle de derrière : les deux sont lues ensemble. Les champs incertains sont signalés, et rien n'est enregistré sans relecture. Sans service de lecture configuré, la fiche se remplit à la main.
+- **Fiches en double.** Deux photos du même vin ne sont pas toujours lues pareil. Avant de créer une fiche, le site propose celles qui se ressemblent, même avec une faute de lecture ou un millésime manquant. Deux fiches déjà créées se réunissent depuis l'une d'elles, avec « Fusionner avec une autre fiche » : on tranche leurs désaccords, et le stock, les cases, l'historique et toutes les photos sont gardés. Le site ne fusionne jamais seul.
 - **Vins et autres bouteilles.** Une fiche est un vin par défaut. Elle peut aussi être un whisky, un rhum, un autre spiritueux ou « autre » (bière, cidre…), avec l'âge et le degré à la place de l'appellation et de la couleur.
 - **Entrées et sorties.** Chaque mouvement est daté, avec un motif facultatif. Le stock en découle.
 - **Conseils de garde.** Chaque vin est classé : à boire en priorité, à boire maintenant, à garder ou dépassé. L'estimation part de l'appellation, sinon de la région, sinon de la couleur, et peut être corrigée sur la fiche. Un spiritueux affiche des conseils de conservation à la place.
@@ -148,7 +149,7 @@ Sans Docker, les données vont dans le dossier `data/`, que Git ignore.
 | `server/` | Serveur HTTP, API, comptes, base, PDF et lecture des étiquettes |
 | `server/migrations/` | Évolutions de la base, appliquées dans l'ordre des noms |
 | `public/` | Pages du site |
-| `public/shared/` | Règles communes au navigateur et au serveur : types de bouteilles, garde, prix, rangement |
+| `public/shared/` | Règles communes au navigateur et au serveur : types de bouteilles, garde, prix, rangement, rapprochement des fiches |
 | `test/` | Tests |
 
 Tout changement visible, ou tout nouveau réglage, met à jour ce README dans la même pull request.
