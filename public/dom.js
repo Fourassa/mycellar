@@ -12,7 +12,14 @@ export function h(balise, attributs = {}, ...enfants) {
 }
 
 /** Un nouvel onglet : sur téléphone, un PDF ouvert à la place du site n'offre pas toujours de retour. */
-export const lienPdf = (adresse, texte) => h('a', { className: 'bouton', href: adresse, target: '_blank', rel: 'noopener' }, texte);
+export function lienPdf(adresse, texte) {
+  // Une adresse nouvelle à chaque ouverture : un téléphone peut sinon rouvrir le PDF déjà téléchargé.
+  const renouveler = ({ currentTarget }) => { currentTarget.href = `${adresse}?t=${Date.now()}`; };
+  // `contextmenu` couvre l'appui long, qui ouvre le lien sans clic.
+  return h('a', {
+    className: 'bouton', href: adresse, target: '_blank', rel: 'noopener', onclick: renouveler, oncontextmenu: renouveler,
+  }, texte);
+}
 
 let minuterie;
 export function annoncer(texte) {
