@@ -89,7 +89,7 @@ Reliez le container `cloudflared` au réseau Docker de mycellar, puis dirigez le
 
 L'administrateur ouvre les inscriptions dans la page Compte, une fois la connexion avec Google ou par e-mail configurée. Il doit d'abord relire le texte sur les données personnelles et y mettre son adresse de contact.
 
-Chaque compte, sauf celui de l'administrateur, est limité à 500 fiches, 3 000 bouteilles rangées dans des cases, 200 Mo de photos et 15 lectures d'étiquettes par jour. Les lectures de tous ces comptes sont aussi plafonnées à 100 par jour.
+Chaque compte, sauf celui de l'administrateur, est limité à 500 fiches, 3 000 bouteilles rangées dans des cases, 200 Mo de photos et 100 lectures d'étiquettes par jour. Les lectures de tous ces comptes sont aussi plafonnées à 400 par jour.
 
 Les PDF sont créés un par un. Une personne ne peut en demander qu'un à la fois.
 

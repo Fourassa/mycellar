@@ -4,7 +4,7 @@ import { ErreurApi } from './erreurs.js';
 export const DUREE_SESSION = 30 * 24 * 3600 * 1000;
 const SESSIONS_MAX = 20;
 /** Quota gratuit commun à tout le site : la part des membres est plafonnée pour qu'il en reste. */
-export const LECTURES_PAR_JOUR = { compte: 15, membres: 100 };
+export const LECTURES_PAR_JOUR = { compte: 100, membres: 400 };
 const NOUVEAUX_PAR_JOUR = 20;
 const COMPTES_MAX = 50;
 
