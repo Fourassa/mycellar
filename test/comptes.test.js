@@ -73,6 +73,66 @@ test('aucune route ne donne accès à la cave d’un autre, pas même à l’adm
   assert.deepEqual((await alice.appeler('GET', `${fiche}/photo`)).corps, JPEG);
 });
 
+test('l’administrateur ouvre le compte d’un membre, y agit, puis revient au sien', async (t) => {
+  const site = await demarrer(t);
+  const [alice, bob] = [site.membre('alice@exemple.fr'), site.membre('bob@exemple.fr')];
+  const { vin } = await remplir(alice);
+  await site.connecter();
+  await site.appeler('POST', '/api/bouteilles', { ...VIN, domaine: 'Admin' });
+  const domaines = async (client) => (await client.appeler('GET', '/api/bouteilles')).corps.map((b) => b.domaine);
+  const visiter = (client, id) => client.appeler('POST', `/api/admin/comptes/${id}/visite`, {});
+
+  assert.equal((await visiter(bob, alice.id)).statut, 403);
+  assert.equal((await visiter(site, 1)).statut, 409);
+  assert.equal((await visiter(site, 999)).statut, 404);
+  const vuAvant = site.base.comptes.parId(alice.id).vu_le;
+  const autreAppareil = site.visiteur();
+  await autreAppareil.connecter();
+
+  assert.equal((await visiter(site, alice.id)).statut, 200);
+  const { corps: config } = await site.appeler('GET', '/api/config');
+  assert.deepEqual([config.compte, config.visite], [alice.id, 'alice@exemple.fr']);
+  assert.deepEqual(await domaines(site), ['Château Test']);
+  assert.deepEqual((await site.appeler('GET', `/api/bouteilles/${vin.id}/photo`)).corps, JPEG);
+  await site.appeler('POST', '/api/bouteilles', { ...VIN, domaine: 'Ajout' });
+  assert.deepEqual(await domaines(alice), ['Ajout', 'Château Test']);
+  assert.deepEqual(await domaines(autreAppareil), ['Admin']);
+  assert.equal((await alice.appeler('GET', '/api/config')).corps.visite, null);
+  assert.equal(site.base.comptes.parId(alice.id).vu_le, vuAvant);
+
+  // Ni administration, ni changement d'accès, ni passage direct à un autre membre.
+  for (const [methode, chemin, contenu] of [['GET', '/api/admin'], ['POST', `/api/admin/comptes/${bob.id}/visite`, {}],
+    ['DELETE', '/api/compte'], ['DELETE', '/api/compte/sessions'], ['POST', '/api/compte/google', {}]]) {
+    assert.equal((await site.appeler(methode, chemin, contenu)).statut, 403, `${methode} ${chemin}`);
+  }
+  assert.equal((await alice.appeler('GET', '/api/compte')).statut, 200);
+
+  // Un onglet resté sur la cave de l'administrateur n'écrit pas chez le membre.
+  assert.equal((await site.appeler('POST', '/api/bouteilles', VIN, { 'X-Compte': '1' })).statut, 412);
+  assert.equal((await domaines(alice)).length, 2);
+
+  assert.equal((await site.appeler('DELETE', '/api/visite')).statut, 200);
+  assert.deepEqual(await domaines(site), ['Admin']);
+  assert.equal((await site.appeler('GET', '/api/admin')).statut, 200);
+});
+
+test('une visite s’arrête si le membre supprime son compte ou si l’administrateur se déconnecte', async (t) => {
+  const site = await demarrer(t);
+  const [alice, bob] = [site.membre('alice@exemple.fr'), site.membre('bob@exemple.fr')];
+  await site.connecter();
+  await site.appeler('POST', `/api/admin/comptes/${alice.id}/visite`, {});
+  await alice.appeler('DELETE', '/api/compte');
+  assert.equal((await site.appeler('GET', '/api/bouteilles', undefined, { 'X-Compte': String(alice.id) })).statut, 412);
+  assert.equal((await site.appeler('GET', '/api/compte')).corps.role, 'admin');
+
+  await site.appeler('POST', `/api/admin/comptes/${bob.id}/visite`, {});
+  await site.appeler('DELETE', '/api/session');
+  assert.equal((await site.appeler('GET', '/api/bouteilles')).statut, 401);
+  assert.equal((await bob.appeler('GET', '/api/bouteilles')).statut, 200);
+  await site.connecter();
+  assert.equal((await site.appeler('GET', '/api/compte')).corps.role, 'admin');
+});
+
 test('un membre n’atteint pas l’administration', async (t) => {
   const site = await demarrer(t);
   const alice = site.membre('alice@exemple.fr');

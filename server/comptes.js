@@ -70,11 +70,21 @@ export function creerComptes(db) {
       db.prepare('UPDATE comptes SET vu_le = ? WHERE id = ?').run(maintenant(), id);
       return jeton;
     },
+    /** Le compte ouvert : celui de la session ou, avec `visite`, celui du membre que l'administrateur a ouvert. */
     parSession(jeton) {
-      const session = db.prepare('SELECT compte_id FROM sessions WHERE empreinte = ? AND expire_le > ?').get(empreinte(jeton ?? ''), Date.now());
+      const session = db.prepare(`SELECT s.compte_id, v.compte_id AS visite FROM sessions s
+        LEFT JOIN visites v ON v.empreinte = s.empreinte WHERE s.empreinte = ? AND s.expire_le > ?`).get(empreinte(jeton ?? ''), Date.now());
       if (!session) throw new ErreurApi(401, 'Session expirée');
-      return parId(session.compte_id);
+      return session.visite ? { ...parId(session.visite), visite: true } : parId(session.compte_id);
     },
+    /** Le membre garde son rôle et ses limites : l'administration reste fermée pendant la visite. */
+    visiter(jeton, id) {
+      const compte = parId(id);
+      if (!compte) throw new ErreurApi(404, "Ce compte n'existe pas");
+      if (compte.role === 'admin') throw new ErreurApi(409, 'Ce compte est déjà le vôtre');
+      db.prepare('INSERT INTO visites VALUES (?, ?)').run(empreinte(jeton), id);
+    },
+    finirVisite: (jeton) => db.prepare('DELETE FROM visites WHERE empreinte = ?').run(empreinte(jeton)),
     fermerSession: (jeton) => db.prepare('DELETE FROM sessions WHERE empreinte = ?').run(empreinte(jeton ?? '')),
     fermerSessions: (id) => db.prepare('DELETE FROM sessions WHERE compte_id = ?').run(id),
 

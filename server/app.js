@@ -68,6 +68,7 @@ export function creerApp({ base, connexion, lireEtiquette, fabriquerPdf = creerA
   });
 
   // Sans quatrième élément, une route exige un compte et ne reçoit que la cave de ce compte.
+  // « titulaire » la réserve à la personne elle-même : l'administrateur en visite n'y a pas droit.
   const routes = [
     ['GET', /^\/api\/connexion$/, ({ req }) => ({
       google: Boolean(google) && surLeSite(req),
@@ -133,16 +134,17 @@ export function creerApp({ base, connexion, lireEtiquette, fabriquerPdf = creerA
       const { url, cookie: valeur } = connexion.partirVersGoogle(compte);
       poser(req, res, 'oauth', valeur, DUREE_OAUTH);
       return { url };
-    }],
+    }, 'titulaire'],
     ['DELETE', /^\/api\/compte\/sessions$/, ({ req, res, compte }) => {
       comptes.fermerSessions(compte.id);
       poser(req, res, 'session', '', 0);
-    }],
+    }, 'titulaire'],
     ['DELETE', /^\/api\/compte$/, ({ req, res, compte }) => {
       effacerCompte(compte.id);
       poser(req, res, 'session', '', 0);
       poser(req, res, 'appareil', '', 0);
-    }],
+    }, 'titulaire'],
+    ['DELETE', /^\/api\/visite$/, ({ req }) => { comptes.finirVisite(lireCookie(req, 'session')); }],
 
     ['GET', /^\/api\/admin$/, () => ({
       reglages: comptes.reglages(),
@@ -159,8 +161,16 @@ export function creerApp({ base, connexion, lireEtiquette, fabriquerPdf = creerA
       return comptes.regler(reglages);
     }, 'admin'],
     ['DELETE', /^\/api\/admin\/comptes\/(\d+)$/, ({ id }) => effacerCompte(id), 'admin'],
+    ['POST', /^\/api\/admin\/comptes\/(\d+)\/visite$/, async ({ req, id }) => {
+      await corpsJson(req);
+      comptes.visiter(lireCookie(req, 'session'), id);
+    }, 'admin'],
 
-    ['GET', /^\/api\/config$/, ({ compte }) => ({ lecture_etiquette: Boolean(lireEtiquette), compte: compte.id })],
+    ['GET', /^\/api\/config$/, ({ compte }) => ({
+      lecture_etiquette: Boolean(lireEtiquette),
+      compte: compte.id,
+      visite: compte.visite ? compte.courriel : null,
+    })],
     ['POST', /^\/api\/etiquettes$/, async ({ req, compte, recherche }) => {
       exigerType(req, 'image/');
       if (!lireEtiquette) throw new ErreurApi(503, "La lecture des étiquettes n'est pas configurée sur le serveur");
@@ -209,9 +219,13 @@ export function creerApp({ base, connexion, lireEtiquette, fabriquerPdf = creerA
     if (acces !== 'public') {
       compte = comptes.parSession(lireCookie(req, 'session'));
       cave = base.cave(compte);
+      // Un onglet resté ouvert sur une autre cave ne doit pas lire ni écrire dans celle-ci.
+      const attendu = req.headers['x-compte'];
+      if (attendu && attendu !== String(compte.id)) throw new ErreurApi(412, 'Un autre compte a été ouvert dans ce navigateur. Rechargez la page.');
     }
     if (!route) throw new ErreurApi(candidates.length ? 405 : 404, 'Adresse inconnue');
     if (acces === 'admin' && compte.role !== 'admin') throw new ErreurApi(403, "Réservé à l'administrateur");
+    if (acces === 'titulaire' && compte.visite) throw new ErreurApi(403, 'Seul ce membre peut le faire, depuis son propre accès');
     const [id, sousId] = motif.exec(chemin).slice(1).map(Number);
     const resultat = await action({ req, res, recherche, compte, cave, id, sousId });
     if (!res.writableEnded) json(res, 200, resultat ?? null);

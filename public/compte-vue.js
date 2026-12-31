@@ -37,6 +37,16 @@ const REFUS_GOOGLE = {
   409: 'Cette adresse a déjà une cave, reliée autrement. Entrez comme la première fois.',
 };
 
+/** Rappel permanent pendant que l'administrateur est dans le compte d'un membre. */
+export function bandeauVisite(courriel) {
+  const erreur = zoneErreur();
+  return [
+    h('span', {}, 'Vous êtes dans le compte de ', h('strong', {}, courriel)),
+    bouton('Revenir à mon compte', '', erreur, async () => { await api.finirVisite(); entrer(); }),
+    erreur,
+  ];
+}
+
 export async function vueConnexion(statut) {
   const options = await api.connexion();
   const blocs = [h('h1', {}, 'Ma cave'), zoneErreur(statut ? REFUS_GOOGLE[statut] ?? "Google n'a pas pu vous connecter. Réessayez dans quelques minutes." : '')];
@@ -111,7 +121,7 @@ export async function vueBienvenue() {
   const erreur = zoneErreur();
   return [
     h('h1', {}, 'Créer votre cave'),
-    h('p', {}, `Votre cave sera liée à ${courriel}. Vous seul verrez vos bouteilles sur le site.`),
+    h('p', {}, `Votre cave sera liée à ${courriel}. Les autres membres ne verront pas vos bouteilles. L'administrateur du site peut ouvrir votre cave, par exemple pour vous aider.`),
     h('section', { className: 'bloc texte-long' }, h('h2', {}, 'Vos données sur ce site'), h('p', {}, informations)),
     erreur,
     h('div', { className: 'actions' },
@@ -148,7 +158,8 @@ export async function vueCompte() {
     h('dl', {}, infos.flatMap(([nom, valeur]) => [h('dt', {}, nom), h('dd', {}, valeur)])),
     admin && !compte.google && compte.google_possible && h('p', { className: 'avis' },
       "Reliez votre compte Google : le mot de passe de l'administrateur ne fonctionnera alors plus que sur votre réseau local."),
-    h('div', { className: 'actions' },
+    compte.visite && h('p', { className: 'discret' }, 'Seul ce membre peut relier Google, fermer ses sessions ou supprimer son compte ici.'),
+    !compte.visite && h('div', { className: 'actions' },
       compte.google_possible && bouton(compte.google ? 'Changer de compte Google' : 'Relier mon compte Google', compte.google ? '' : 'principal', erreur,
         async () => location.assign((await api.relierGoogle()).url)),
       bouton('Se déconnecter', '', erreur, async () => { await api.deconnecter(); entrer(); }),
@@ -156,7 +167,7 @@ export async function vueCompte() {
     erreur,
     h('p', {}, h('a', { href: '#/informations' }, 'Vos données sur ce site')),
     admin && blocAdmin(admin),
-    !admin && boutonAConfirmer('Supprimer mon compte',
+    !admin && !compte.visite && boutonAConfirmer('Supprimer mon compte',
       'Votre compte, toutes vos fiches, vos zones et vos photos seront effacés. Cette action est définitive.',
       'Supprimer définitivement', async () => { await api.supprimerCompte(); await attente.oublier(); entrer(); }),
   ].filter(Boolean);
@@ -188,14 +199,17 @@ function blocAdmin({ reglages, informations_proposees, google, courriel, comptes
     erreur, h('div', { className: 'actions' }, enregistrer)),
     h('h2', {}, `${pluriel(membres.length, 'compte')} en plus du vôtre`),
     membres.length > 0 && h('ul', { className: 'journal' }, membres.map((c) => {
+      const refus = zoneErreur();
       const element = h('li', { className: 'membre' },
         h('span', {}, h('strong', {}, c.courriel), h('br'),
           h('span', { className: 'discret' }, `${pluriel(c.fiches, 'fiche')}, ${megaoctets(c.octets_photos)} de photos, vu le ${jour(c.vu_le)}`)),
+        bouton('Ouvrir ce compte', '', refus, async () => { await api.visiter(c.id); entrer(); }),
         boutonAConfirmer('Supprimer', `Effacer le compte ${c.courriel}, ses fiches et ses photos ?`, 'Supprimer définitivement', async () => {
           await api.supprimerMembre(c.id);
           annoncer('Compte supprimé');
           element.remove();
-        }));
+        }),
+        refus);
       return element;
     })));
 }

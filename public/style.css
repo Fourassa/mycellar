@@ -24,6 +24,14 @@ a { color: var(--accent); }
 .erreur { color: var(--alerte); }
 .erreur:empty { display: none; }
 
+/* Toujours visible : il rappelle de qui est la cave affichée. */
+#visite {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; overflow-wrap: anywhere;
+  padding: .6rem max(1rem, calc((100vw - 60rem) / 2)); background: var(--averifier); border-bottom: 1px solid var(--averifier-trait);
+}
+#visite > span { flex: 1 1 14rem; }
+#visite:not([hidden]) + header { position: static; }
 header {
   position: sticky; top: 0; z-index: 1;
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
@@ -221,7 +229,7 @@ div.retour { display: flex; flex-wrap: wrap; align-items: center; justify-conten
 @media (max-width: 39.99rem) {
   :root { --menu: calc(3.75rem + env(safe-area-inset-bottom)); }
   html { scroll-padding-bottom: calc(var(--menu) + 1rem); }
-  header { position: fixed; inset: auto 0 0; gap: 0; align-items: stretch; height: var(--menu); padding: 0 0 env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--trait); }
+  header, #visite:not([hidden]) + header { position: fixed; inset: auto 0 0; gap: 0; align-items: stretch; height: var(--menu); padding: 0 0 env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--trait); }
   header nav { flex: 3; gap: 0; align-items: stretch; }
   header :is(.titre, .bouton, nav a:not(.bouton)) {
     flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem;
@@ -269,5 +277,5 @@ div.retour { display: flex; flex-wrap: wrap; align-items: center; justify-conten
 
 /* Téléphone couché : la hauteur manque, le menu défile avec la page. */
 @media (min-width: 40rem) and (max-height: 30rem) and (pointer: coarse) {
-  header { position: static; }
+  header, #visite { position: static; }
 }

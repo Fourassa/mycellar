@@ -14,7 +14,7 @@ Site web pour gérer une cave à vin, avec une place pour les whiskys, rhums et 
 - **Impression en PDF.** Le plan des zones montre chaque bouteille dans sa case, puis donne par ordre alphabétique les cases où la trouver. La liste reprend toutes les bouteilles en cave, avec quantité, conseil de garde, rangement et prix estimé.
 - **Valeur de la cave.** Le total additionne les prix saisis, avec leur source et leur date. Un prix de plus de 12 mois est signalé comme à revoir.
 - **Sur téléphone.** Le menu se place en bas de l'écran, les filtres de la liste se replient derrière un bouton et les plans se touchent au doigt.
-- **Une cave par personne.** Chaque compte ne voit que ses bouteilles. Les inscriptions sont fermées au départ.
+- **Une cave par personne.** Chaque compte ne voit que ses bouteilles ; l'administrateur peut ouvrir la cave d'un membre pour l'aider. Les inscriptions sont fermées au départ.
 
 À savoir :
 
@@ -90,6 +90,8 @@ Reliez le container `cloudflared` au réseau Docker de mycellar, puis dirigez le
 L'administrateur ouvre les inscriptions dans la page Compte, une fois la connexion avec Google ou par e-mail configurée. Il doit d'abord relire le texte sur les données personnelles et y mettre son adresse de contact.
 
 Chaque compte, sauf celui de l'administrateur, est limité à 500 fiches, 3 000 bouteilles rangées dans des cases, 200 Mo de photos et 100 lectures d'étiquettes par jour. Les lectures de tous ces comptes sont aussi plafonnées à 400 par jour.
+
+Dans la page Compte, « Ouvrir ce compte » fait entrer l'administrateur dans la cave d'un membre, pour la consulter ou la corriger à sa place. Un bandeau rappelle de qui est la cave, avec un bouton pour revenir à la sienne. Le membre n'est pas prévenu : le texte sur les données personnelles doit annoncer cette possibilité. Relier Google, fermer les sessions ou supprimer le compte restent réservés au membre dans ce mode.
 
 Les PDF sont créés un par un. Une personne ne peut en demander qu'un à la fois.
 
