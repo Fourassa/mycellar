@@ -202,8 +202,8 @@ async function vueCave() {
   return [
     avisAttente(),
     h('div', {}, total, valeur),
-    h('div', { className: 'actions impressions' },
-      lienPdf(URL_LISTE, 'Liste en PDF'), zones.length > 0 && lienPdf(URL_PLAN, 'Plan des zones en PDF')),
+    h('div', { className: 'actions' },
+      lienPdf(URL_LISTE, 'Liste en PDF'), zones.length > 0 && lienPdf(URL_PLAN, 'Plan en PDF')),
     barre,
     erreur, liste, aucun,
   ].filter(Boolean);

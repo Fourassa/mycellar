@@ -245,7 +245,6 @@ div.retour { display: flex; flex-wrap: wrap; align-items: center; justify-conten
   .actions > :is(button, .bouton):not(.lien) { flex: 1 1 auto; text-align: center; }
   .deplacement > .actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .deplacement > .actions button { padding-inline: .3rem; }
-  .impressions { order: 1; }
 
   .filtres { grid-template-columns: minmax(0, 1fr) auto; }
   .filtres input { grid-column: auto; }

@@ -198,11 +198,11 @@ export async function vueZones() {
   return [
     h('h1', {}, 'Zones de la cave'),
     avisAttente(),
+    zones.length > 0 && h('div', { className: 'actions' }, lienPdf(URL_PLAN, 'Plan en PDF')),
     zones.length > 0 && h('ul', { className: 'inventaire' }, zones.map((z) => h('li', {},
       h('a', { href: `#/zone/${z.id}` }, h('span', { className: 'texte' },
         h('strong', {}, z.nom), h('span', { className: 'discret' }, occupation(z))))))),
     zones.length > 0 && reste > 0 && h('p', {}, `${pluriel(reste, 'bouteille')} à ranger. Ouvrez une zone et touchez une case libre.`),
-    zones.length > 0 && h('div', { className: 'actions' }, lienPdf(URL_PLAN, 'Plan des zones en PDF')),
     h('section', { className: 'bloc' },
       h('h2', {}, zones.length ? 'Ajouter une zone' : 'Créer votre première zone'),
       !zones.length && h('p', { className: 'discret' }, 'Une zone est un casier, une étagère ou une pièce, avec une bouteille par case.'),
