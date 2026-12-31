@@ -1,6 +1,6 @@
-import { api, completerPhotos, URL_LISTE, URL_PLAN, urlPhoto, urlPhotoGardee } from './api.js';
+import { api, completerPhotos, fixerCompte, URL_LISTE, URL_PLAN, urlPhoto, urlPhotoGardee } from './api.js';
 import { avisAttente } from './attente-vue.js';
-import { vueBienvenue, vueCompte, vueConnexion, vueInformations } from './compte-vue.js';
+import { bandeauVisite, vueBienvenue, vueCompte, vueConnexion, vueInformations } from './compte-vue.js';
 import { annoncer, h, lienPdf, occuper } from './dom.js';
 import { aujourdhui, formulaireFiche, garderSaisie, lireFormulaire } from './formulaire.js';
 import { completerFiche, proposerRegroupement, vueFusion } from './fusion-vue.js';
@@ -18,6 +18,7 @@ import { estVin, TYPES } from './shared/types.js';
 
 const page = document.getElementById('page');
 const entete = document.getElementById('entete');
+const visite = document.getElementById('visite');
 const filtres = { recherche: '', type: '', couleur: '', stock: 'en-cave', garde: '', zone: '' };
 let config;
 
@@ -53,14 +54,21 @@ async function afficher() {
     if (publique) {
       // Un autre compte peut se connecter ensuite, avec sa propre file de photos.
       config = null;
+      fixerCompte(null);
       attente.arreter();
     } else {
-      config ??= await api.config();
+      if (!config) {
+        fixerCompte(null);
+        config = await api.config();
+        fixerCompte(config.compte);
+      }
       await attente.ouvrir(config);
     }
     const contenu = await vue(...parametres);
     if (numero !== affichage) return;
     entete.hidden = Boolean(publique);
+    visite.hidden = !config?.visite;
+    visite.replaceChildren(...(config?.visite ? bandeauVisite(config.visite) : []));
     situer(adresse);
     page.replaceChildren(...contenu);
     scrollTo(0, 0);
@@ -467,5 +475,7 @@ async function vueModification(id) {
 }
 
 addEventListener('hashchange', afficher);
+// La page suivante, ou « Réessayer », repart du compte réellement ouvert.
+addEventListener('compte-change', () => { config = null; });
 addEventListener('session-expiree', () => location.replace('#/connexion'));
 afficher();

@@ -6,13 +6,20 @@ export class ErreurApi extends Error {
   }
 }
 
+let compte = null;
+/** Le compte affiché, joint à chaque appel : le serveur refuse si un autre onglet en a ouvert un autre. */
+export const fixerCompte = (id) => { compte = id; };
+
 async function appeler(methode, chemin, contenu) {
   const binaire = contenu instanceof Blob;
   let reponse;
   try {
     reponse = await fetch(`api/${chemin}`, {
       method: methode,
-      headers: contenu === undefined ? {} : { 'Content-Type': binaire ? contenu.type : 'application/json' },
+      headers: {
+        ...(compte !== null && { 'X-Compte': compte }),
+        ...(contenu !== undefined && { 'Content-Type': binaire ? contenu.type : 'application/json' }),
+      },
       body: contenu === undefined || binaire ? contenu : JSON.stringify(contenu),
     });
   } catch {
@@ -21,6 +28,7 @@ async function appeler(methode, chemin, contenu) {
   const donnees = await reponse.json().catch(() => null);
   if (!reponse.ok) {
     if (reponse.status === 401 && chemin !== 'session') dispatchEvent(new Event('session-expiree'));
+    if (reponse.status === 412) dispatchEvent(new Event('compte-change'));
     throw new ErreurApi(reponse.status, donnees?.erreur ?? 'Erreur du serveur', donnees?.champ);
   }
   return donnees;
@@ -43,6 +51,8 @@ export const api = {
   admin: () => appeler('GET', 'admin'),
   regler: (reglages) => appeler('PUT', 'admin/reglages', reglages),
   supprimerMembre: (id) => appeler('DELETE', `admin/comptes/${id}`),
+  visiter: (id) => appeler('POST', `admin/comptes/${id}/visite`, {}),
+  finirVisite: () => appeler('DELETE', 'visite'),
   config: () => appeler('GET', 'config'),
   /** `arriere` est facultative : les deux images partent alors ensemble, pour une seule lecture. */
   lireEtiquette: (devant, arriere) => (arriere

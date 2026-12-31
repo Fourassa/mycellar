@@ -222,8 +222,8 @@ async function lireSuivante() {
     resultat = { etat: 'lue', fiche, a_verifier };
     essais = 0;
   } catch (erreur) {
-    // Réseau absent, service saturé ou quota épuisé : la photo n'y est pour rien et sera relue.
-    if ([0, 429, 503].includes(erreur.statut)) attendre(erreur, lecture);
+    // Réseau absent, autre compte ouvert, service saturé ou quota épuisé : la photo n'y est pour rien et sera relue.
+    if ([0, 412, 429, 503].includes(erreur.statut)) attendre(erreur, lecture);
     else resultat = { etat: 'echec', erreur: erreur.message };
   }
   // La file a pu être fermée, ou la photo retirée ou refaite, pendant la lecture.
