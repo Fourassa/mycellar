@@ -30,7 +30,7 @@ export const boutonAnnuler = (fermer) => h('button', { type: 'button', onclick: 
 
 /** Évite les sorties par erreur, surtout au doigt. Rend true si l'utilisateur confirme. */
 function confirmerSortie(b, nombre, lieu) {
-  const question = nombre === 1 ? 'Voulez-vous sortir cette bouteille ?' : `Voulez-vous sortir ces ${nombre} bouteilles ?`;
+  const question = nombre === 1 ? 'Voulez-vous sortir cette bouteille\u00a0?' : `Voulez-vous sortir ces ${nombre} bouteilles\u00a0?`;
   return dialoguer(question, (fermer) => [
     h('p', {}, h('strong', {}, b.domaine), h('br'), [b.cuvee, resume(b)].filter(Boolean).join(', ')),
     lieu && h('p', { className: 'discret' }, lieu),
