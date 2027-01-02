@@ -28,6 +28,19 @@ export function dialoguer(titre, construire) {
 
 export const boutonAnnuler = (fermer) => h('button', { type: 'button', onclick: () => fermer() }, 'Annuler');
 
+/** Évite les sorties par erreur, surtout au doigt. Rend true si l'utilisateur confirme. */
+function confirmerSortie(b, nombre, lieu) {
+  const question = nombre === 1 ? 'Voulez-vous sortir cette bouteille ?' : `Voulez-vous sortir ces ${nombre} bouteilles ?`;
+  return dialoguer(question, (fermer) => [
+    h('p', {}, h('strong', {}, b.domaine), h('br'), [b.cuvee, resume(b)].filter(Boolean).join(', ')),
+    lieu && h('p', { className: 'discret' }, lieu),
+    h('div', { className: 'actions' },
+      h('button', { type: 'button', className: 'principal', onclick: () => fermer(true) }, 'Sortir de la cave'),
+      // Le focus sur « Annuler » : une touche Entrée de trop ne sort rien.
+      h('button', { type: 'button', autofocus: true, onclick: () => fermer() }, 'Annuler')),
+  ].filter(Boolean));
+}
+
 /** Demande les cases à libérer si nécessaire. Rend leurs identifiants, ou null si l'utilisateur renonce. */
 function choisirCases(b, nombre) {
   const { min, max, aDemander } = casesALiberer(b, nombre);
@@ -58,10 +71,15 @@ function choisirCases(b, nombre) {
   ].filter(Boolean));
 }
 
-/** Enregistre une sortie en libérant les bonnes cases. Rend la fiche à jour, ou null si l'utilisateur renonce. */
+/** Enregistre une sortie, après confirmation ou choix des cases à libérer. Rend la fiche à jour, ou null si l'utilisateur renonce. */
 export async function sortirDeLaCave(b, mouvement) {
-  const places = await choisirCases(b, mouvement.nombre);
-  return places && api.deplacer(b.id, { ...mouvement, type: 'sortie', places });
+  const { nombre } = mouvement;
+  const places = await choisirCases(b, nombre);
+  if (!places) return null;
+  // Le choix des cases se valide déjà par un bouton : pas de seconde question.
+  const choisies = casesALiberer(b, nombre).aDemander;
+  if (!choisies && nombre <= b.quantite && !await confirmerSortie(b, nombre, decrirePlaces(b))) return null;
+  return api.deplacer(b.id, { ...mouvement, type: 'sortie', places });
 }
 
 export function resumeRangement(b) {
@@ -332,7 +350,10 @@ function dialogueOccupee(position, { bouteille: b, place }) {
   return dialoguer(`Case ${nomCase(position)}`, (fermer) => {
     const erreur = alerte();
     const action = (texte, classe, agir) => {
-      const bouton = h('button', { className: classe, onclick: () => occuper(bouton, erreur, async () => fermer(await agir())) }, texte);
+      const bouton = h('button', { className: classe, onclick: () => occuper(bouton, erreur, async () => {
+        const fait = await agir();
+        if (fait) fermer(fait);
+      }) }, texte);
       return bouton;
     };
     return [
@@ -344,6 +365,7 @@ function dialogueOccupee(position, { bouteille: b, place }) {
           return `Case ${nomCase(position)} libérée, la bouteille reste en cave`;
         }),
         action('Sortir de la cave', 'principal', async () => {
+          if (!await confirmerSortie(b, 1, `${place.zone}, case ${nomCase(place)}`)) return null;
           await api.deplacer(b.id, { type: 'sortie', nombre: 1, date: aujourdhui(), places: [place.id] });
           return `1 bouteille de ${b.domaine} sortie`;
         })),
